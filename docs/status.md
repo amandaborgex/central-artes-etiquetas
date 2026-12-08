@@ -1,0 +1,42 @@
+# Status: Central de artes e etiquetas
+
+**Última atualização:** 2026-12-08 · protótipo funcional pronto, aguarda avaliação da PO.
+
+## Origem e decisões da PO (2026-12-08)
+- Especificação: `PROMPT.md` (Downloads da PO), seções 1 a 15.
+- **Projeto novo**, separado da Biblioteca de processos (`central-processos`).
+- **Protótipo direto** (sem fase de spec antes).
+- **Mesma stack da Biblioteca:** Next.js 16 + TypeScript + PGlite, login e e-mail simulados.
+- **IA simulada primeiro:** encaixe pronto em `src/lib/ia.ts`; o modelo com visão entra depois.
+
+## Feito
+- Fluxo completo das 8 etapas, plano por pedido (Laboratório só com etiqueta), assumir, voltar com justificativa, ajustes, NC com retorno ao setor, histórico.
+- Prazos em horas úteis, dias úteis e dias corridos; expediente 7h-17h; feriados fixos + Sexta-feira Santa; mensagens "Faltam / Vence hoje / Atrasado / Sem resposta"; lead time com e sem etiqueta; tabela editável só pelo PMO.
+- Formulário com estimativa ao vivo, alerta de embarque, prioridade alta sugerida para exportação, produto existente traz a ficha.
+- Painel (visão geral, fila do setor, minhas solicitações), faróis clicáveis, busca, avisos dispensáveis por pessoa, tabela "Onde estão as solicitações".
+- Ficha técnica no formato Ybera, versionada, com diferenças (valor antigo riscado), só Marketing edita; PDF com anexos (pdf-lib, até 12 páginas por PDF).
+- Galeria por produto: versões ativa/substituída/inativa por tipo e conjunto de países, filtros com contagem, agrupamento por país, cartões com capa (PDF renderizado), lista com último revisor, carregar arte antiga (PMO), tela do produto, PNG, "Alteração da arte" com inativação, avisos (incl. PCP) e janela de e-mail.
+- Indicadores AS, NNC, TEF, revisões, tabela por etapa, descumprimentos de exportação com CAPA.
+- Equipe (PMO). Tempo real por consulta a cada 4 s.
+- **Evidências:** 12 testes (calendário e roteiro 1-9 pelo serviço); roteiro 1-10 rodado no servidor real; telas conferidas no navegador; `next build` ok.
+
+## Decisões técnicas (registrar em ADR se o projeto seguir)
+- Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).
+- Fuso fixo UTC-3 (Brasil sem horário de verão). "N dias corridos" vence às 17h do N-ésimo dia.
+- NC volta para: Marketing → Criação das peças; Regulatório → Reg. arte final; Suprimentos → Suprimentos.
+- PMO não age nas etapas (só vê, prazos, equipe, arte antiga, alteração com inativação, CAPA).
+- Download bloqueado também para versões substituídas ("só para consulta").
+- Comparação de versões usa a anterior do pedido; se não houver, a vigente da galeria do mesmo tipo (preferindo o mesmo conjunto de países).
+
+## A confirmar com a PO
+- Data de corte do prazo em dias corridos (17h, como nos dias úteis?).
+- Se solicitantes podem pedir "Alteração da arte" (hoje: qualquer pessoa; só Regulatório/PMO inativam).
+- Login corporativo, banco definitivo, envio de e-mail por Gmail/Outlook e chave do modelo de IA.
+
+## Próximos passos
+1. PO avaliar o protótipo com o roteiro da seção 15.
+2. Ligar o modelo com visão (PDF → imagens das páginas 1-3) atrás de `Comparador`.
+3. Login corporativo e hospedagem.
+
+## Retomada rápida
+`npm run dev` (porta 3200), entrar como `pmo@teste.local`, "Reiniciar teste" para limpar.

@@ -1,0 +1,906 @@
+// Regras do processo MKT-FLX-001-01. Toda ação passa por aqui, no servidor, com o usuário
+// resolvido pelo cadastro: as permissões valem aqui, não só na tela.
+import { limparCampos } from './ficha';
+import { AVISO_IA, type Comparador } from './ia';
+import { encadear, prazoDaEtapa, previsaoPedido, prazosIniciais } from './prazos';
+import type { ArquivoMeta, Repo } from './repo';
+import { aplicarPrazo, dataCampoParaMs, diaDe, type Prazo } from './tempo';
+import {
+  chavePaises,
+  chaveProduto,
+  ETAPA_DA_NC,
+  ETAPAS,
+  ETAPAS_COM_PRAZO,
+  GRAVIDADES,
+  montarPlano,
+  nomeSetor,
+  PAISES,
+  PECAS,
+  PECAS_FORMULARIO,
+  PECAS_LISTA,
+  PRIORIDADES,
+  SETORES,
+  type Arq,
+  type Aviso,
+  type Campos,
+  type ConfigPrazos,
+  type EtapaId,
+  type FichaVersao,
+  type Gravidade,
+  type Peca,
+  type Pedido,
+  type Pessoa,
+  type Prioridade,
+  type Produto,
+  type Setor,
+  type Usuario,
+  type Versao,
+} from './tipos';
+
+export class ErroRegra extends Error {
+  constructor(
+    message: string,
+    public status = 400,
+  ) {
+    super(message);
+  }
+}
+
+export type Ctx = {
+  repo: Repo;
+  user: Usuario;
+  agora: number;
+  ia: Comparador;
+  novoId: () => string;
+};
+
+// ---------- utilitários ----------
+
+function texto(v: unknown, max = 5000): string {
+  return typeof v === 'string' ? v.trim().slice(0, max) : '';
+}
+function exigir(cond: unknown, msg: string, status = 400): asserts cond {
+  if (!cond) throw new ErroRegra(msg, status);
+}
+function ehSetor(v: unknown): v is Setor {
+  return typeof v === 'string' && v in SETORES;
+}
+function ehPrioridade(v: unknown): v is Prioridade {
+  return typeof v === 'string' && v in PRIORIDADES;
+}
+function arq(m: ArquivoMeta): Arq {
+  return { id: m.id, nome: m.nome, tipo: m.tipo, tamanho: m.tamanho };
+}
+
+export async function lerConfig(repo: Repo): Promise<ConfigPrazos> {
+  return (await repo.get<ConfigPrazos>('config', 'prazos')) ?? prazosIniciais();
+}
+
+export function podeVerPedido(user: Usuario, p: Pedido): boolean {
+  return user.setor !== null || p.criadoPor === user.email;
+}
+
+async function carregarPedido(ctx: Ctx, id: unknown): Promise<Pedido> {
+  const p = typeof id === 'string' ? await ctx.repo.get<Pedido>('pedido', id) : null;
+  // Pedido de outra pessoa, para quem não tem setor, responde igual a inexistente.
+  exigir(p && podeVerPedido(ctx.user, p), 'Solicitação não encontrada.', 404);
+  return p;
+}
+
+async function salvarPedido(ctx: Ctx, p: Pedido) {
+  await ctx.repo.put('pedido', p.id, p);
+}
+
+/** Arquivos enviados: precisam existir; quem não tem setor só usa os que ele mesmo enviou. */
+async function resolverArquivos(ctx: Ctx, ids: unknown): Promise<ArquivoMeta[]> {
+  if (ids === undefined || ids === null) return [];
+  exigir(Array.isArray(ids), 'Lista de anexos inválida.');
+  const out: ArquivoMeta[] = [];
+  for (const id of ids.slice(0, 50)) {
+    const m = typeof id === 'string' ? await ctx.repo.get<ArquivoMeta>('arquivo', id) : null;
+    exigir(m, 'Anexo não encontrado. Envie o arquivo de novo.');
+    exigir(ctx.user.setor !== null || m.por === ctx.user.email, 'Anexo não encontrado. Envie o arquivo de novo.');
+    out.push(m);
+  }
+  return out;
+}
+async function resolverArquivo(ctx: Ctx, id: unknown): Promise<ArquivoMeta> {
+  const [m] = await resolverArquivos(ctx, [id]);
+  exigir(m, 'Anexe o arquivo.');
+  return m;
+}
+
+function hist(p: Pedido, ctx: Ctx, acao: string, obs?: string) {
+  p.historico.push({ em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, acao, ...(obs ? { obs } : {}) });
+}
+
+/** Sai da etapa atual (grava o fim) e entra na nova (grava início, prazo, data limite e limite de resposta). */
+function entrarEtapa(p: Pedido, etapa: EtapaId, ctx: Ctx, cfg: ConfigPrazos) {
+  const aberto = p.etapas.at(-1);
+  if (aberto && aberto.fim === null) aberto.fim = ctx.agora;
+  p.etapa = etapa;
+  p.etapaDesde = ctx.agora;
+  p.assumidoPor = null;
+  p.assumidoPorNome = null;
+  p.assumidoEm = null;
+  if (etapa === 'concluido') {
+    p.prazoAte = null;
+    p.prazoU = null;
+    p.respostaAte = null;
+    p.previsaoFim = null;
+    p.concluidoEm = ctx.agora;
+    return;
+  }
+  const prazo = prazoDaEtapa(cfg, etapa, p.prioridade) as Prazo;
+  p.prazoU = prazo;
+  p.prazoAte = aplicarPrazo(ctx.agora, prazo);
+  p.respostaAte = aplicarPrazo(ctx.agora, cfg.etapas.resposta[p.prioridade]);
+  p.etapas.push({
+    etapa,
+    inicio: ctx.agora,
+    fim: null,
+    prazo,
+    prazoAte: p.prazoAte,
+    respostaAte: p.respostaAte,
+    assumidoEm: null,
+    capa: null,
+  });
+  p.previsaoFim = previsaoPedido(cfg, p, ctx.agora);
+}
+
+function proximaEtapa(p: Pedido): EtapaId {
+  const i = p.plano.indexOf(p.etapa);
+  return p.plano[i + 1] ?? 'concluido';
+}
+
+/** Só o setor dono da etapa age nela. */
+function exigirSetorDaEtapa(p: Pedido, ctx: Ctx, etapas: EtapaId[]) {
+  exigir(p.etapa !== 'concluido', 'Esta solicitação já foi concluída.', 409);
+  exigir(etapas.includes(p.etapa), `Esta ação não vale na etapa "${ETAPAS[p.etapa].nome}".`, 409);
+  const dono = ETAPAS[p.etapa].setor;
+  exigir(ctx.user.setor === dono, `Só ${nomeSetor(dono)} age na etapa "${ETAPAS[p.etapa].nome}".`, 403);
+}
+
+function exigirSetor(ctx: Ctx, setores: Setor[], msg: string) {
+  exigir(ctx.user.setor && setores.includes(ctx.user.setor), msg, 403);
+}
+
+function codigoDoDia(agora: number): string {
+  const d = diaDe(agora);
+  return `MA-${String(d.y).slice(2)}${String(d.m + 1).padStart(2, '0')}${String(d.d).padStart(2, '0')}-`;
+}
+async function novoCodigo(ctx: Ctx): Promise<string> {
+  const existentes = new Set((await ctx.repo.list<Pedido>('pedido')).map((p) => p.codigo));
+  const base = codigoDoDia(ctx.agora);
+  const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (;;) {
+    let s = '';
+    for (let i = 0; i < 4; i++) s += letras[Math.floor(Math.random() * letras.length)];
+    if (!existentes.has(base + s)) return base + s;
+  }
+}
+
+async function carregarProduto(ctx: Ctx, key: string): Promise<Produto | null> {
+  return ctx.repo.get<Produto>('produto', key);
+}
+function produtoNovo(key: string, nome: string): Produto {
+  return { key, nome, versoes: [], fichas: [], comentarios: [] };
+}
+
+function fichaAtual(p: Pedido): FichaVersao | null {
+  return p.fichas.at(-1) ?? null;
+}
+
+async function novoAviso(ctx: Ctx, a: Omit<Aviso, 'id' | 'em' | 'por' | 'nome' | 'dispensadoPor'>) {
+  const aviso: Aviso = { id: ctx.novoId(), em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, dispensadoPor: [], ...a };
+  await ctx.repo.put('aviso', aviso.id, aviso);
+}
+
+const TODOS_OS_SETORES: Setor[] = ['marketing', 'regulatorio', 'suprimentos', 'laboratorio', 'pmo', 'pcp'];
+
+// ---------- comandos ----------
+
+export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
+  const produto = texto(e.produto, 120);
+  exigir(produto, 'Informe o nome do produto.');
+  const volumetria = Number(e.volumetria);
+  exigir(Number.isFinite(volumetria) && volumetria > 0, 'Informe a volumetria em ml.');
+  let quantidade: number | null = null;
+  if (e.quantidade !== undefined && e.quantidade !== null && e.quantidade !== '') {
+    quantidade = Number(e.quantidade);
+    exigir(Number.isInteger(quantidade) && quantidade >= 0, 'A quantidade deve ser um número inteiro de unidades.');
+  }
+  const paises = Array.isArray(e.paises) ? [...new Set(e.paises.filter((x): x is string => typeof x === 'string' && PAISES.includes(x)))] : [];
+  const pecas = Array.isArray(e.pecas) ? PECAS_FORMULARIO.filter((x) => (e.pecas as unknown[]).includes(x)) : [];
+  exigir(pecas.length > 0, 'Escolha pelo menos uma peça.');
+  const podeExportar = pecas.includes('rotulo') || pecas.includes('etiqueta');
+  const exportacao = podeExportar && e.exportacao === true;
+  let embarque: string | null = null;
+  if (exportacao) {
+    exigir(paises.length > 0, 'Para exportação, informe o país.');
+    embarque = texto(e.embarque, 10);
+    exigir(dataCampoParaMs(embarque) !== null, 'Para exportação, informe a data de embarque.');
+  }
+  const prioridade = e.prioridade;
+  exigir(ehPrioridade(prioridade), 'Escolha a prioridade.');
+  const descricao = texto(e.descricao);
+  const anexos = (await resolverArquivos(ctx, e.anexos)).map(arq);
+
+  const cfg = await lerConfig(ctx.repo);
+  const key = chaveProduto(produto);
+  exigir(key, 'Nome do produto inválido.');
+  const existente = await carregarProduto(ctx, key);
+  const ultimaFicha = existente?.fichas.at(-1);
+  const fichaBase: Campos = ultimaFicha ? { ...ultimaFicha.campos } : { nome: produto, volume: `${String(volumetria).replace('.', ',')} ml` };
+
+  const plano = montarPlano(pecas);
+  const p: Pedido = {
+    id: ctx.novoId(),
+    codigo: await novoCodigo(ctx),
+    produto: existente?.nome ?? produto,
+    produtoKey: key,
+    volumetria,
+    quantidade,
+    paises,
+    pais: paises.join(', '),
+    pecas,
+    tipo: pecas.join('+'),
+    exportacao,
+    fluxo: exportacao ? 'exportacao' : 'arte',
+    embarque,
+    descricao,
+    prioridade,
+    anexos,
+    criadoEm: ctx.agora,
+    criadoPor: ctx.user.email,
+    criadoPorNome: ctx.user.nome,
+    plano,
+    etapa: 'prearte',
+    etapaDesde: ctx.agora,
+    prazoAte: null,
+    prazoU: null,
+    respostaAte: null,
+    assumidoPor: null,
+    assumidoPorNome: null,
+    assumidoEm: null,
+    etapas: [],
+    historico: [],
+    comentarios: [],
+    devolucoes: [],
+    ncs: [],
+    ajustes: 0,
+    fichaBase,
+    fichas: [],
+    arquivos: {},
+    arqHist: [],
+    comparativos: [],
+    alteracao: false,
+    revisaoReg: null,
+    previsaoInicial: encadear(cfg, plano, prioridade, ctx.agora),
+    previsaoFim: null,
+    concluidoEm: null,
+  };
+  entrarEtapa(p, 'prearte', ctx, cfg);
+  hist(p, ctx, 'Solicitação aberta', descricao || undefined);
+  await salvarPedido(ctx, p);
+  return { id: p.id, codigo: p.codigo };
+}
+
+export async function assumir(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  exigirSetorDaEtapa(p, ctx, ETAPAS_COM_PRAZO);
+  exigir(!p.assumidoPor, `Já assumida por ${p.assumidoPorNome}.`, 409);
+  p.assumidoPor = ctx.user.email;
+  p.assumidoPorNome = ctx.user.nome;
+  p.assumidoEm = ctx.agora;
+  const reg = p.etapas.at(-1);
+  if (reg && reg.fim === null && reg.assumidoEm === null) reg.assumidoEm = ctx.agora;
+  hist(p, ctx, `Assumiu a etapa "${ETAPAS[p.etapa].nome}"`);
+  await salvarPedido(ctx, p);
+}
+
+export async function voltar(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  exigirSetorDaEtapa(p, ctx, ETAPAS_COM_PRAZO);
+  const para = e.para as EtapaId;
+  const iAtual = p.plano.indexOf(p.etapa);
+  const iPara = p.plano.indexOf(para);
+  exigir(iPara >= 0 && iPara < iAtual, 'Escolha uma etapa anterior do plano.');
+  const justificativa = texto(e.justificativa, 2000);
+  exigir(justificativa, 'A justificativa é obrigatória para voltar a solicitação.');
+  const cfg = await lerConfig(ctx.repo);
+  p.devolucoes.push({ em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, de: p.etapa, para, justificativa });
+  hist(p, ctx, `Voltou de "${ETAPAS[p.etapa].nome}" para "${ETAPAS[para].nome}"`, justificativa);
+  entrarEtapa(p, para, ctx, cfg);
+  await salvarPedido(ctx, p);
+}
+
+export async function salvarFicha(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  exigir(ctx.user.setor === 'marketing', 'Só o Marketing altera a ficha técnica.', 403);
+  exigir(p.etapa !== 'concluido', 'A solicitação foi concluída: a ficha não muda mais por ela.', 409);
+  const campos = limparCampos(e.campos);
+  const anexos = (await resolverArquivos(ctx, e.anexos)).map(arq);
+  const img = e.img ? arq(await resolverArquivo(ctx, e.img)) : null;
+  const versao = await gravarFicha(ctx, p, { campos, anexos, img });
+  hist(p, ctx, `Ficha técnica salva (versão ${versao.v})`);
+  await salvarPedido(ctx, p);
+  return { v: versao.v };
+}
+
+async function gravarFicha(ctx: Ctx, p: Pedido, f: Pick<FichaVersao, 'campos' | 'anexos' | 'img'>): Promise<FichaVersao> {
+  const atual = fichaAtual(p);
+  if (atual) {
+    const igual =
+      JSON.stringify(atual.campos) === JSON.stringify(f.campos) &&
+      atual.anexos.map((a) => a.id).join() === f.anexos.map((a) => a.id).join() &&
+      (atual.img?.id ?? null) === (f.img?.id ?? null);
+    exigir(!igual, 'Nada mudou na ficha desde a última versão.');
+  }
+  const versao: FichaVersao = {
+    v: p.fichas.length + 1,
+    em: ctx.agora,
+    por: ctx.user.email,
+    nome: ctx.user.nome,
+    etapa: p.etapa,
+    pedido: p.codigo,
+    pedidoId: p.id,
+    ...f,
+  };
+  p.fichas.push(versao);
+  // Toda versão da ficha também vai para o histórico de fichas do produto.
+  const prod = (await carregarProduto(ctx, p.produtoKey)) ?? produtoNovo(p.produtoKey, p.produto);
+  prod.fichas.push({ ...versao, v: prod.fichas.length + 1 });
+  await ctx.repo.put('produto', prod.key, prod);
+  return versao;
+}
+
+export async function enviarRegulatorio(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  exigirSetorDaEtapa(p, ctx, ['prearte']);
+  const preArte = (await resolverArquivos(ctx, e.preArte)).map(arq);
+  if (preArte.length) {
+    const atual = fichaAtual(p);
+    const base = atual ?? { campos: p.fichaBase ?? {}, anexos: [], img: null };
+    await gravarFicha(ctx, p, { campos: base.campos, anexos: [...base.anexos, ...preArte], img: base.img });
+    hist(p, ctx, `Pré-arte anexada na ficha (versão ${p.fichas.length})`, preArte.map((a) => a.nome).join(', '));
+  }
+  exigir(p.fichas.length > 0, 'Salve a ficha técnica antes de enviar ao Regulatório.');
+  const cfg = await lerConfig(ctx.repo);
+  hist(p, ctx, 'Pré-arte enviada ao Regulatório', texto(e.obs, 2000) || undefined);
+  entrarEtapa(p, 'reg_prearte', ctx, cfg);
+  await salvarPedido(ctx, p);
+}
+
+function decisao(e: Record<string, unknown>, opcoes: string[]): string {
+  exigir(typeof e.decisao === 'string' && opcoes.includes(e.decisao), 'Decisão inválida.');
+  return e.decisao;
+}
+
+function pedirAjuste(p: Pedido, ctx: Ctx, e: Record<string, unknown>, etapaNome: string): string {
+  const descricao = texto(e.descricao, 3000);
+  exigir(descricao, 'Descreva o ajuste pedido.');
+  p.ajustes += 1;
+  hist(p, ctx, `${etapaNome}: ajuste pedido`, descricao);
+  return descricao;
+}
+
+export async function regPreArte(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  exigirSetorDaEtapa(p, ctx, ['reg_prearte']);
+  const d = decisao(e, ['aprovar', 'ajuste']);
+  const cfg = await lerConfig(ctx.repo);
+  if (d === 'aprovar') {
+    hist(p, ctx, 'Regulatório aprovou a pré-arte', texto(e.descricao, 2000) || undefined);
+    entrarEtapa(p, 'criacao', ctx, cfg);
+  } else {
+    pedirAjuste(p, ctx, e, 'Reg. pré-arte');
+    entrarEtapa(p, 'prearte', ctx, cfg);
+  }
+  await salvarPedido(ctx, p);
+}
+
+export async function anexarPeca(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  exigirSetorDaEtapa(p, ctx, ['criacao']);
+  const peca = e.peca as Peca;
+  exigir(p.pecas.includes(peca), 'Esta peça não faz parte da solicitação.');
+  const m = await resolverArquivo(ctx, e.arquivo);
+  const v = p.arqHist.filter((h) => h.peca === peca).length + 1;
+  p.arquivos[peca] = arq(m);
+  p.arqHist.push({ peca, v, arquivo: arq(m), em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome });
+  hist(p, ctx, `${PECAS[peca]}: arquivo anexado (versão ${v})`, m.nome);
+  await salvarPedido(ctx, p);
+}
+
+export async function enviarSauana(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  exigirSetorDaEtapa(p, ctx, ['criacao']);
+  const faltam = p.pecas.filter((x) => !p.arquivos[x]);
+  exigir(faltam.length === 0, `Falta o arquivo final de: ${faltam.map((x) => PECAS[x]).join(', ')}.`);
+  for (const peca of p.pecas) {
+    await rodarComparacoes(ctx, p, peca, true);
+  }
+  const cfg = await lerConfig(ctx.repo);
+  hist(p, ctx, 'Peças enviadas para a aprovação da Sauana', texto(e.obs, 2000) || undefined);
+  entrarEtapa(p, 'sauana', ctx, cfg);
+  await salvarPedido(ctx, p);
+}
+
+/** A versão anterior para comparar: a anterior no pedido ou, se não houver, a atual da galeria. */
+async function versaoAnterior(ctx: Ctx, p: Pedido, peca: Peca): Promise<{ meta: ArquivoMeta; rotulo: string } | null> {
+  const atual = p.arquivos[peca];
+  if (!atual) return null;
+  const doPedido = [...p.arqHist].reverse().find((h) => h.peca === peca && h.arquivo.id !== atual.id);
+  if (doPedido) {
+    const m = await ctx.repo.get<ArquivoMeta>('arquivo', doPedido.arquivo.id);
+    if (m) return { meta: m, rotulo: `${PECAS[peca]} v${doPedido.v} do pedido` };
+  }
+  const prod = await carregarProduto(ctx, p.produtoKey);
+  if (prod) {
+    const chave = chavePaises(p.paises);
+    const vigentes = prod.versoes.filter((v) => v.tipo === peca && v.status !== 'substituida');
+    const g = vigentes.find((v) => chavePaises(v.paises) === chave) ?? vigentes.at(-1);
+    if (g && g.arquivo.id !== atual.id) {
+      const m = await ctx.repo.get<ArquivoMeta>('arquivo', g.arquivo.id);
+      if (m) return { meta: m, rotulo: `${PECAS[peca]} v${g.n} da galeria` };
+    }
+  }
+  return null;
+}
+
+async function rodarComparacoes(ctx: Ctx, p: Pedido, peca: Peca, automatico: boolean, so?: 'prearte' | 'versoes') {
+  const atual = p.arquivos[peca];
+  if (!atual) return;
+  const meta = await ctx.repo.get<ArquivoMeta>('arquivo', atual.id);
+  if (!meta) return;
+  const vAtual = p.arqHist.filter((h) => h.peca === peca).length;
+  const para = `${PECAS[peca]} v${vAtual} do pedido`;
+  const ficha = fichaAtual(p);
+
+  if (so !== 'versoes' && ficha) {
+    const jaFeito = p.comparativos.some((c) => c.tipo === 'prearte' && c.peca === peca && c.para === para);
+    if (!automatico || !jaFeito) {
+      const preArtes: ArquivoMeta[] = [];
+      for (const a of ficha.anexos) {
+        const m = await ctx.repo.get<ArquivoMeta>('arquivo', a.id);
+        if (m) preArtes.push(m);
+      }
+      const t = await ctx.ia.compararComPreArte({ campos: ficha.campos, preArtes, peca: meta });
+      p.comparativos.push({
+        id: ctx.novoId(),
+        tipo: 'prearte',
+        peca,
+        de: `Ficha técnica v${ficha.v}${preArtes.length ? ' e pré-arte' : ''}`,
+        para,
+        em: ctx.agora,
+        por: ctx.user.email,
+        nome: ctx.user.nome,
+        texto: t,
+        modelo: ctx.ia.modelo,
+      });
+    }
+  }
+  if (so !== 'prearte') {
+    const ant = await versaoAnterior(ctx, p, peca);
+    if (ant) {
+      const jaFeito = p.comparativos.some((c) => c.tipo === 'versoes' && c.peca === peca && c.para === para && c.de === ant.rotulo);
+      if (!automatico || !jaFeito) {
+        const t = await ctx.ia.compararVersoes({ anterior: ant.meta, nova: meta });
+        p.comparativos.push({
+          id: ctx.novoId(),
+          tipo: 'versoes',
+          peca,
+          de: ant.rotulo,
+          para,
+          em: ctx.agora,
+          por: ctx.user.email,
+          nome: ctx.user.nome,
+          texto: t,
+          modelo: ctx.ia.modelo,
+        });
+      }
+    } else exigir(automatico, 'Não há versão anterior desta peça para comparar.');
+  }
+}
+
+export async function compararIA(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  exigir(ctx.user.setor !== null, 'Só os setores do fluxo rodam a comparação.', 403);
+  const peca = e.peca as Peca;
+  exigir(p.pecas.includes(peca) && p.arquivos[peca], 'Anexe o arquivo da peça antes de comparar.');
+  const tipo = e.tipo === 'versoes' ? 'versoes' : 'prearte';
+  if (tipo === 'prearte') exigir(fichaAtual(p), 'Salve a ficha técnica antes de comparar com a pré-arte.');
+  await rodarComparacoes(ctx, p, peca, false, tipo);
+  hist(p, ctx, tipo === 'prearte' ? `Comparação com a pré-arte (IA): ${PECAS[peca]}` : `Comparação com a versão anterior (IA): ${PECAS[peca]}`);
+  await salvarPedido(ctx, p);
+}
+
+export async function sauana(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  exigirSetorDaEtapa(p, ctx, ['sauana']);
+  const d = decisao(e, ['aprovar', 'ajuste']);
+  const cfg = await lerConfig(ctx.repo);
+  if (d === 'aprovar') {
+    hist(p, ctx, 'Sauana aprovou as peças', texto(e.descricao, 2000) || undefined);
+    entrarEtapa(p, 'reg_final', ctx, cfg);
+  } else {
+    pedirAjuste(p, ctx, e, 'Aprovação da Sauana');
+    entrarEtapa(p, 'criacao', ctx, cfg);
+  }
+  await salvarPedido(ctx, p);
+}
+
+export async function regFinal(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  exigirSetorDaEtapa(p, ctx, ['reg_final']);
+  const d = decisao(e, ['aprovar', 'ajuste']);
+  const cfg = await lerConfig(ctx.repo);
+  if (d === 'aprovar') {
+    await publicarNaGaleria(ctx, p);
+    hist(p, ctx, 'Regulatório aprovou a arte final: peças publicadas na galeria', texto(e.descricao, 2000) || undefined);
+    entrarEtapa(p, proximaEtapa(p), ctx, cfg);
+  } else {
+    pedirAjuste(p, ctx, e, 'Reg. arte final');
+    entrarEtapa(p, 'criacao', ctx, cfg);
+  }
+  await salvarPedido(ctx, p);
+}
+
+/** Aprovação da arte final: cada peça vira versão ativa; a anterior do mesmo tipo e países, e a que
+ *  estava inativa por causa deste pedido, viram substituídas. */
+async function publicarNaGaleria(ctx: Ctx, p: Pedido) {
+  const prod = (await carregarProduto(ctx, p.produtoKey)) ?? produtoNovo(p.produtoKey, p.produto);
+  const chave = chavePaises(p.paises);
+  const novas: string[] = [];
+  for (const peca of p.pecas) {
+    const a = p.arquivos[peca];
+    if (!a) continue;
+    for (const v of prod.versoes) {
+      if (v.tipo !== peca) continue;
+      const mesmoConjunto = v.status === 'ativa' && chavePaises(v.paises) === chave;
+      const inativaPorEste = v.status === 'inativa' && v.revisao?.pedido === p.codigo;
+      if (mesmoConjunto || inativaPorEste) v.status = 'substituida';
+    }
+    const n = Math.max(0, ...prod.versoes.filter((v) => v.tipo === peca).map((v) => v.n)) + 1;
+    prod.versoes.push({
+      n,
+      tipo: peca,
+      arquivo: a,
+      pedido: p.codigo,
+      pedidoId: p.id,
+      em: ctx.agora,
+      por: p.arqHist.findLast((h) => h.peca === peca)?.por ?? ctx.user.email,
+      nome: p.arqHist.findLast((h) => h.peca === peca)?.nome ?? ctx.user.nome,
+      revisor: { email: ctx.user.email, nome: ctx.user.nome },
+      paises: [...p.paises],
+      status: 'ativa',
+      revisao: null,
+    });
+    novas.push(`${PECAS[peca]} v${n}`);
+  }
+  await ctx.repo.put('produto', prod.key, prod);
+  await novoAviso(ctx, {
+    titulo: `Nova versão na galeria: ${prod.nome}`,
+    texto: `${novas.join(', ')} (${p.codigo}). Use sempre a versão ativa.`,
+    pedidoId: p.id,
+    produto: prod.key,
+    setores: TODOS_OS_SETORES,
+  });
+}
+
+export async function suprimentos(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  exigirSetorDaEtapa(p, ctx, ['suprimentos']);
+  const d = decisao(e, ['concluida', 'sem_compra']);
+  const cfg = await lerConfig(ctx.repo);
+  if (d === 'concluida') {
+    hist(p, ctx, 'Suprimentos: compra ou impressão concluída', texto(e.descricao, 2000) || undefined);
+    entrarEtapa(p, proximaEtapa(p), ctx, cfg);
+  } else {
+    hist(p, ctx, 'Suprimentos: não precisa de compra', texto(e.descricao, 2000) || undefined);
+    entrarEtapa(p, 'concluido', ctx, cfg);
+  }
+  await salvarPedido(ctx, p);
+}
+
+export async function laboratorio(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  exigirSetorDaEtapa(p, ctx, ['laboratorio']);
+  const d = decisao(e, ['aprovar', 'reprovar']);
+  const cfg = await lerConfig(ctx.repo);
+  if (d === 'aprovar') {
+    hist(p, ctx, 'Laboratório de CQ aprovou as etiquetas', texto(e.descricao, 2000) || undefined);
+    entrarEtapa(p, 'concluido', ctx, cfg);
+  } else {
+    const nc = (e.nc ?? {}) as Record<string, unknown>;
+    const setor = nc.setor as 'marketing' | 'regulatorio' | 'suprimentos';
+    exigir(setor in ETAPA_DA_NC, 'Escolha o setor responsável pela não conformidade.');
+    const gravidade = nc.gravidade as Gravidade;
+    exigir(gravidade in GRAVIDADES, 'Escolha a gravidade da não conformidade.');
+    const descricao = texto(nc.descricao, 3000);
+    exigir(descricao, 'Descreva a não conformidade.');
+    p.ncs.push({ id: ctx.novoId(), em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, setor, gravidade, descricao });
+    hist(p, ctx, `Laboratório reprovou: NC ${GRAVIDADES[gravidade].toLowerCase()} para ${SETORES[setor]}`, descricao);
+    entrarEtapa(p, ETAPA_DA_NC[setor], ctx, cfg);
+  }
+  await salvarPedido(ctx, p);
+}
+
+export async function comentar(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  const t = texto(e.texto, 3000);
+  exigir(t, 'Escreva o comentário.');
+  p.comentarios.push({ id: ctx.novoId(), em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, texto: t });
+  await salvarPedido(ctx, p);
+}
+
+export async function comentarProduto(ctx: Ctx, e: Record<string, unknown>) {
+  const prod = typeof e.key === 'string' ? await carregarProduto(ctx, e.key) : null;
+  exigir(prod, 'Produto não encontrado.', 404);
+  const t = texto(e.texto, 3000);
+  exigir(t, 'Escreva o comentário.');
+  prod.comentarios.push({ id: ctx.novoId(), em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, texto: t });
+  await ctx.repo.put('produto', prod.key, prod);
+}
+
+export async function carregarArteAntiga(ctx: Ctx, e: Record<string, unknown>) {
+  exigirSetor(ctx, ['pmo'], 'Só o PMO carrega artes antigas na galeria.');
+  const nome = texto(e.produto, 120);
+  exigir(nome, 'Informe o produto.');
+  const key = chaveProduto(nome);
+  exigir(key, 'Nome do produto inválido.');
+  const tipo = e.peca as Peca;
+  exigir(PECAS_LISTA.includes(tipo), 'Escolha a peça.');
+  const paises = Array.isArray(e.paises) ? [...new Set(e.paises.filter((x): x is string => typeof x === 'string' && PAISES.includes(x)))] : [];
+  const m = await resolverArquivo(ctx, e.arquivo);
+  const prod = (await carregarProduto(ctx, key)) ?? produtoNovo(key, nome);
+  const chave = chavePaises(paises);
+  for (const v of prod.versoes) if (v.tipo === tipo && v.status === 'ativa' && chavePaises(v.paises) === chave) v.status = 'substituida';
+  const n = Math.max(0, ...prod.versoes.filter((v) => v.tipo === tipo).map((v) => v.n)) + 1;
+  const versao: Versao = {
+    n,
+    tipo,
+    arquivo: arq(m),
+    pedido: null,
+    pedidoId: null,
+    em: ctx.agora,
+    por: ctx.user.email,
+    nome: ctx.user.nome,
+    revisor: null,
+    paises,
+    status: 'ativa',
+    revisao: null,
+  };
+  prod.versoes.push(versao);
+  await ctx.repo.put('produto', prod.key, prod);
+  return { key: prod.key, n };
+}
+
+export type RascunhoEmail = { destinatarios: string[]; assunto: string; mensagem: string };
+
+export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promise<{ id: string; codigo: string; email: RascunhoEmail | null }> {
+  const prod = typeof e.key === 'string' ? await carregarProduto(ctx, e.key) : null;
+  exigir(prod, 'Produto não encontrado.', 404);
+  const motivo = texto(e.descricao, 3000);
+  exigir(motivo, 'Descreva a alteração.');
+  const prioridade = e.prioridade;
+  exigir(ehPrioridade(prioridade), 'Escolha a prioridade.');
+  const tipos = new Set(prod.versoes.filter((v) => v.status !== 'substituida').map((v) => v.tipo));
+  const pecas = Array.isArray(e.pecas) ? PECAS_LISTA.filter((x) => (e.pecas as unknown[]).includes(x) && tipos.has(x)) : [];
+  exigir(pecas.length > 0, 'Escolha as peças que mudam.');
+  const anexos = e.anexo ? [arq(await resolverArquivo(ctx, e.anexo))] : [];
+
+  const alvo = prod.versoes.filter((v) => pecas.includes(v.tipo) && v.status === 'ativa');
+  const paises = [...new Set(alvo.flatMap((v) => v.paises))];
+  const anteriores = (await ctx.repo.list<Pedido>('pedido')).filter((x) => x.produtoKey === prod.key).sort((a, b) => b.criadoEm - a.criadoEm);
+  const fichaProd = prod.fichas.at(-1);
+  const volFicha = Number(String(fichaProd?.campos.volume ?? '').replace(',', '.').replace(/[^0-9.]/g, ''));
+  const volumetria = anteriores[0]?.volumetria ?? (Number.isFinite(volFicha) ? volFicha : 0);
+
+  const cfg = await lerConfig(ctx.repo);
+  const plano = montarPlano(pecas);
+  const revisaoPeloReg = ctx.user.setor === 'regulatorio' || ctx.user.setor === 'pmo';
+  const p: Pedido = {
+    id: ctx.novoId(),
+    codigo: await novoCodigo(ctx),
+    produto: prod.nome,
+    produtoKey: prod.key,
+    volumetria,
+    quantidade: null,
+    paises,
+    pais: paises.join(', '),
+    pecas,
+    tipo: pecas.join('+'),
+    exportacao: false,
+    fluxo: 'arte',
+    embarque: null,
+    descricao: motivo,
+    prioridade,
+    anexos,
+    criadoEm: ctx.agora,
+    criadoPor: ctx.user.email,
+    criadoPorNome: ctx.user.nome,
+    plano,
+    etapa: 'prearte',
+    etapaDesde: ctx.agora,
+    prazoAte: null,
+    prazoU: null,
+    respostaAte: null,
+    assumidoPor: null,
+    assumidoPorNome: null,
+    assumidoEm: null,
+    etapas: [],
+    historico: [],
+    comentarios: [],
+    devolucoes: [],
+    ncs: [],
+    ajustes: 0,
+    fichaBase: fichaProd ? { ...fichaProd.campos } : { nome: prod.nome },
+    fichas: [],
+    arquivos: {},
+    arqHist: [],
+    comparativos: [],
+    alteracao: true,
+    revisaoReg: revisaoPeloReg ? { em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, motivo } : null,
+    previsaoInicial: encadear(cfg, plano, prioridade, ctx.agora),
+    previsaoFim: null,
+    concluidoEm: null,
+  };
+  entrarEtapa(p, 'prearte', ctx, cfg);
+  hist(p, ctx, 'Alteração da arte pedida', motivo);
+
+  let email: RascunhoEmail | null = null;
+  if (revisaoPeloReg) {
+    for (const v of alvo) {
+      v.status = 'inativa';
+      v.revisao = { em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, motivo, pedido: p.codigo };
+    }
+    await ctx.repo.put('produto', prod.key, prod);
+    const lista = alvo.map((v) => `${PECAS[v.tipo]} v${v.n}${v.paises.length ? ` (${v.paises.join(', ')})` : ''}`).join(', ');
+    await novoAviso(ctx, {
+      titulo: `Arte em revisão pelo Regulatório: ${prod.nome}`,
+      texto: `${lista} ficou inativa para baixar. Motivo: ${motivo}. Solicitação ${p.codigo}.`,
+      pedidoId: p.id,
+      produto: prod.key,
+      setores: ['marketing', 'regulatorio', 'suprimentos', 'laboratorio', 'pmo'],
+    });
+    await novoAviso(ctx, {
+      titulo: `PCP: ${prod.nome} em revisão`,
+      texto: `Confira ordens de produção e embalagens em estoque com a versão atual. Motivo: ${motivo}. Solicitação ${p.codigo}.`,
+      pedidoId: p.id,
+      produto: prod.key,
+      setores: ['pcp'],
+    });
+    const pessoas = await ctx.repo.list<Pessoa>('pessoa');
+    const setoresEmail: Setor[] = ['marketing', 'regulatorio', 'suprimentos', 'laboratorio', 'pmo', 'pcp'];
+    email = {
+      destinatarios: pessoas.filter((x) => x.setor && setoresEmail.includes(x.setor)).map((x) => x.email).sort(),
+      assunto: `[Artes] ${prod.nome}: arte em revisão pelo Regulatório (${p.codigo})`,
+      mensagem: [
+        'Olá,',
+        '',
+        `O Regulatório pediu a alteração da arte do produto ${prod.nome}.`,
+        `Peças em revisão: ${lista}.`,
+        `Motivo: ${motivo}`,
+        '',
+        'Essas versões ficaram inativas para baixar na Central de artes e etiquetas até a nova versão ser aprovada.',
+        'PCP: confira ordens de produção e embalagens em estoque com a versão atual.',
+        '',
+        `Solicitação: ${p.codigo}`,
+        '',
+        ctx.user.nome,
+      ].join('\n'),
+    };
+  }
+  await salvarPedido(ctx, p);
+  return { id: p.id, codigo: p.codigo, email };
+}
+
+export async function salvarPrazos(ctx: Ctx, e: Record<string, unknown>) {
+  exigirSetor(ctx, ['pmo'], 'Só o PMO edita a tabela de prazos.');
+  const entrada = (e.etapas ?? {}) as Record<string, Record<string, { v: unknown; u: unknown }>>;
+  const atual = await lerConfig(ctx.repo);
+  const novo: ConfigPrazos = { etapas: structuredClone(atual.etapas), em: ctx.agora, por: ctx.user.email, porNome: ctx.user.nome };
+  for (const etapa of ['resposta', ...ETAPAS_COM_PRAZO] as const) {
+    for (const prio of ['alta', 'media', 'baixa'] as const) {
+      const x = entrada[etapa]?.[prio];
+      exigir(x, 'Tabela de prazos incompleta.');
+      const v = Number(x.v);
+      exigir(Number.isInteger(v) && v > 0 && v <= 999, 'Cada prazo é um número inteiro entre 1 e 999.');
+      const u = x.u;
+      if (etapa === 'resposta') exigir(u === 'hu', 'A primeira resposta é medida em horas úteis.');
+      else exigir(u === 'du' || u === 'dc', 'As etapas são medidas em dias úteis ou dias corridos.');
+      novo.etapas[etapa][prio] = { v, u: u as Prazo['u'] };
+    }
+  }
+  await ctx.repo.put('config', 'prazos', novo);
+}
+
+export async function salvarPessoa(ctx: Ctx, e: Record<string, unknown>) {
+  exigirSetor(ctx, ['pmo'], 'Só o PMO cadastra pessoas.');
+  const email = texto(e.email, 200).toLowerCase();
+  exigir(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'E-mail inválido.');
+  const nome = texto(e.nome, 120);
+  exigir(nome, 'Informe o nome.');
+  const setor = e.setor === '' || e.setor === null ? null : e.setor;
+  exigir(setor === null || ehSetor(setor), 'Setor inválido.');
+  await ctx.repo.put<Pessoa>('pessoa', email, { email, nome, setor });
+}
+
+export async function removerPessoa(ctx: Ctx, e: Record<string, unknown>) {
+  exigirSetor(ctx, ['pmo'], 'Só o PMO cadastra pessoas.');
+  const email = texto(e.email, 200).toLowerCase();
+  exigir(email !== ctx.user.email, 'Você não pode remover o seu próprio cadastro.');
+  await ctx.repo.del('pessoa', email);
+}
+
+export async function dispensarAviso(ctx: Ctx, e: Record<string, unknown>) {
+  const a = typeof e.id === 'string' ? await ctx.repo.get<Aviso>('aviso', e.id) : null;
+  exigir(a && ctx.user.setor && a.setores.includes(ctx.user.setor), 'Aviso não encontrado.', 404);
+  if (!a.dispensadoPor.includes(ctx.user.email)) a.dispensadoPor.push(ctx.user.email);
+  await ctx.repo.put('aviso', a.id, a);
+}
+
+export async function registrarCapa(ctx: Ctx, e: Record<string, unknown>) {
+  exigirSetor(ctx, ['pmo', 'regulatorio'], 'Só o PMO e o Regulatório registram CAPA.');
+  const p = await carregarPedido(ctx, e.id);
+  const i = Number(e.indice);
+  const reg = p.etapas[i];
+  exigir(reg, 'Etapa não encontrada.');
+  const capa = texto(e.capa, 60);
+  reg.capa = capa || null;
+  hist(p, ctx, capa ? `CAPA ${capa} registrada para "${ETAPAS[reg.etapa].nome}"` : `CAPA removida de "${ETAPAS[reg.etapa].nome}"`);
+  await salvarPedido(ctx, p);
+}
+
+export const COMANDOS = {
+  criarPedido,
+  assumir,
+  voltar,
+  salvarFicha,
+  enviarRegulatorio,
+  regPreArte,
+  anexarPeca,
+  enviarSauana,
+  compararIA,
+  sauana,
+  regFinal,
+  suprimentos,
+  laboratorio,
+  comentar,
+  comentarProduto,
+  carregarArteAntiga,
+  alteracaoArte,
+  salvarPrazos,
+  salvarPessoa,
+  removerPessoa,
+  dispensarAviso,
+  registrarCapa,
+} as const;
+export type NomeComando = keyof typeof COMANDOS;
+
+// ---------- leitura ----------
+
+export type Estado = {
+  user: Usuario;
+  agora: number;
+  pedidos: Pedido[];
+  produtos: Produto[];
+  avisos: Aviso[];
+  config: ConfigPrazos;
+  pessoas: Pessoa[];
+  avisoIA: string;
+};
+
+/** O que o usuário pode ver, filtrado no servidor. */
+export async function estado(repo: Repo, user: Usuario, agora: number): Promise<Estado> {
+  const pedidos = (await repo.list<Pedido>('pedido')).filter((p) => podeVerPedido(user, p));
+  const produtos = await repo.list<Produto>('produto');
+  const avisos = (await repo.list<Aviso>('aviso'))
+    .filter((a) => user.setor && a.setores.includes(user.setor) && !a.dispensadoPor.includes(user.email))
+    .sort((a, b) => b.em - a.em);
+  const config = await lerConfig(repo);
+  const pessoas = user.setor === 'pmo' ? (await repo.list<Pessoa>('pessoa')).sort((a, b) => a.nome.localeCompare(b.nome)) : [];
+  return { user, agora, pedidos, produtos, avisos, config, pessoas, avisoIA: AVISO_IA };
+}

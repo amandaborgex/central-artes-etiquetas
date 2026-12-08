@@ -1,0 +1,207 @@
+import { randomUUID } from 'node:crypto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { ComparadorSimulado } from '@/lib/ia';
+import { calcular } from '@/lib/indicadores';
+import { leadTime } from '@/lib/prazos';
+import { RepoMemoria, type ArquivoMeta } from '@/lib/repo';
+import * as S from '@/lib/servico';
+import type { Aviso, Pedido, Pessoa, Produto } from '@/lib/tipos';
+import { PESSOAS_TESTE } from '@/server/seed';
+
+const br = (s: string) => Date.parse(`${s}-03:00`);
+let repo: RepoMemoria;
+let agora: number;
+const ia = new ComparadorSimulado();
+
+function ctx(email: string): S.Ctx {
+  const user = PESSOAS_TESTE.find((p) => p.email === email)!;
+  return { repo, user, agora, ia, novoId: randomUUID };
+}
+const PMO = 'pmo@teste.local';
+const MKT = 'marketing@teste.local';
+const SAU = 'sauana@teste.local';
+const REG = 'regulatorio@teste.local';
+const SUP = 'suprimentos@teste.local';
+const LAB = 'laboratorio@teste.local';
+const PCP = 'pcp@teste.local';
+const SOL = 'solicitante@teste.local';
+
+async function arquivo(por: string, nome: string, conteudo: string, tipo = 'image/png'): Promise<string> {
+  const id = randomUUID();
+  const m: ArquivoMeta = { id, nome, tipo, tamanho: conteudo.length * 100, sha256: `sha-${conteudo}`, por, em: agora };
+  await repo.put('arquivo', id, m);
+  return id;
+}
+const pedido = (id: string) => repo.get<Pedido>('pedido', id) as Promise<Pedido>;
+const produto = (k: string) => repo.get<Produto>('produto', k) as Promise<Produto>;
+
+beforeEach(async () => {
+  repo = new RepoMemoria();
+  agora = br('2026-12-08T09:00:00');
+  for (const p of PESSOAS_TESTE) await repo.put<Pessoa>('pessoa', p.email, p);
+});
+
+describe('roteiro de aceite (seção 15)', () => {
+  it('percorre os critérios 1 a 9', async () => {
+    // 1. PMO carrega arte antiga (Brasil) e etiqueta antiga (Lituânia e Polônia): ambas ativas.
+    await S.carregarArteAntiga(ctx(PMO), { produto: 'Máscara Ômega', peca: 'arte', paises: ['Brasil'], arquivo: await arquivo(PMO, 'arte.png', 'a0') });
+    await S.carregarArteAntiga(ctx(PMO), { produto: 'Máscara Ômega', peca: 'etiqueta', paises: ['Lituânia', 'Polônia'], arquivo: await arquivo(PMO, 'etq.png', 'e0') });
+    let prod = await produto('mascara-omega');
+    expect(prod.versoes.map((v) => [v.tipo, v.status, v.paises.join('+')])).toEqual([
+      ['arte', 'ativa', 'Brasil'],
+      ['etiqueta', 'ativa', 'Lituânia+Polônia'],
+    ]);
+    await expect(S.carregarArteAntiga(ctx(MKT), { produto: 'X', peca: 'arte', paises: [], arquivo: 'x' })).rejects.toThrow('Só o PMO');
+
+    // 2. Solicitante abre pedido de rótulo + etiqueta para exportação: país e embarque exigidos; plano com Laboratório.
+    const base = { produto: 'Máscara Omega', volumetria: 250.5, pecas: ['rotulo', 'etiqueta'], exportacao: true, prioridade: 'alta' };
+    await expect(S.criarPedido(ctx(SOL), { ...base, paises: [] })).rejects.toThrow('país');
+    await expect(S.criarPedido(ctx(SOL), { ...base, paises: ['Lituânia', 'Polônia'] })).rejects.toThrow('embarque');
+    const { id } = await S.criarPedido(ctx(SOL), { ...base, paises: ['Lituânia', 'Polônia'], embarque: '2027-03-10', descricao: 'Novo rótulo' });
+    let p = await pedido(id);
+    expect(p.codigo).toMatch(/^MA-261208-[A-Z0-9]{4}$/);
+    expect(p.plano).toContain('laboratorio');
+    expect(p.fluxo).toBe('exportacao');
+    expect(p.produto).toBe('Máscara Ômega'); // produto existente na galeria
+    expect(p.prazoAte).not.toBeNull();
+    expect(p.previsaoInicial).toBeGreaterThan(agora);
+
+    // Solicitante não vê pedido de outra pessoa; setores veem tudo.
+    const outro = await S.criarPedido(ctx(MKT), { produto: 'Outro', volumetria: 100, pecas: ['arte'], prioridade: 'baixa' });
+    expect((await S.estado(repo, ctx(SOL).user, agora)).pedidos.map((x) => x.id)).toEqual([id]);
+    await expect(S.comentar(ctx(SOL), { id: outro.id, texto: 'oi' })).rejects.toThrow('não encontrada');
+    expect((await S.estado(repo, ctx(PCP).user, agora)).pedidos).toHaveLength(2);
+
+    // 3. Marketing salva a ficha com pré-arte e envia; Regulatório não edita a ficha.
+    await expect(S.enviarRegulatorio(ctx(MKT), { id })).rejects.toThrow('Salve a ficha');
+    await S.assumir(ctx(MKT), { id });
+    const pre = await arquivo(MKT, 'pre-arte.png', 'pre');
+    await S.salvarFicha(ctx(MKT), { id, campos: { nome: 'Máscara Ômega', volume: '250,5 ml', marca: 'Ybera', campoInventado: 'x' }, anexos: [pre] });
+    p = await pedido(id);
+    expect(p.fichas[0]).toMatchObject({ v: 1, pedido: p.codigo });
+    expect(p.fichas[0]!.campos).not.toHaveProperty('campoInventado');
+    await expect(S.salvarFicha(ctx(REG), { id, campos: { nome: 'Outro' } })).rejects.toThrow('Só o Marketing altera a ficha técnica');
+    await expect(S.regPreArte(ctx(REG), { id, decisao: 'aprovar' })).rejects.toThrow('não vale na etapa');
+    await S.enviarRegulatorio(ctx(MKT), { id });
+    expect((await produto('mascara-omega')).fichas.at(-1)!.pedido).toBe(p.codigo);
+
+    // 4. Regulatório aprova; Marketing não envia sem todas as peças; comparações por IA aparecem.
+    await expect(S.regPreArte(ctx(MKT), { id, decisao: 'aprovar' })).rejects.toThrow('Só Regulatório');
+    await S.regPreArte(ctx(REG), { id, decisao: 'aprovar' });
+    await S.anexarPeca(ctx(MKT), { id, peca: 'rotulo', arquivo: await arquivo(MKT, 'rotulo-v1.png', 'r1') });
+    await expect(S.enviarSauana(ctx(MKT), { id })).rejects.toThrow('Etiqueta');
+    await S.anexarPeca(ctx(MKT), { id, peca: 'etiqueta', arquivo: await arquivo(MKT, 'etq-v1.png', 'e1') });
+    await S.enviarSauana(ctx(MKT), { id });
+    p = await pedido(id);
+    expect(p.etapa).toBe('sauana');
+    expect(p.comparativos.filter((c) => c.tipo === 'prearte')).toHaveLength(2);
+    // a etiqueta já tem versão na galeria (Lituânia + Polônia): comparativo de versões automático
+    expect(p.comparativos.find((c) => c.tipo === 'versoes' && c.peca === 'etiqueta')?.de).toBe('Etiqueta v1 da galeria');
+
+    // 5. Sauana pede ajuste (descrição obrigatória); Marketing reenvia; comparativo de versões aparece.
+    await expect(S.sauana(ctx(SAU), { id, decisao: 'ajuste' })).rejects.toThrow('Descreva');
+    await S.sauana(ctx(SAU), { id, decisao: 'ajuste', descricao: 'Aumentar a fonte' });
+    p = await pedido(id);
+    expect(p.etapa).toBe('criacao');
+    expect(p.ajustes).toBe(1);
+    await S.anexarPeca(ctx(MKT), { id, peca: 'rotulo', arquivo: await arquivo(MKT, 'rotulo-v2.png', 'r2') });
+    await S.enviarSauana(ctx(MKT), { id });
+    p = await pedido(id);
+    expect(p.comparativos.find((c) => c.tipo === 'versoes' && c.peca === 'rotulo')).toMatchObject({ de: 'Rótulo v1 do pedido', para: 'Rótulo v2 do pedido' });
+    await S.sauana(ctx(SAU), { id, decisao: 'aprovar' });
+
+    // 6. Regulatório aprova a arte final: novas versões na galeria, Regulatório como revisor.
+    await S.regFinal(ctx(REG), { id, decisao: 'aprovar' });
+    prod = await produto('mascara-omega');
+    const etqs = prod.versoes.filter((v) => v.tipo === 'etiqueta');
+    expect(etqs.map((v) => [v.n, v.status])).toEqual([
+      [1, 'substituida'],
+      [2, 'ativa'],
+    ]);
+    expect(prod.versoes.find((v) => v.tipo === 'rotulo')).toMatchObject({ status: 'ativa', revisor: { email: REG } });
+    expect(prod.versoes.find((v) => v.tipo === 'arte')!.status).toBe('ativa');
+    expect((await repo.list<Aviso>('aviso')).some((a) => a.titulo.startsWith('Nova versão'))).toBe(true);
+
+    // 7. Suprimentos conclui; Laboratório reprova com NC de Suprimentos; volta; NC nos indicadores.
+    p = await pedido(id);
+    expect(p.etapa).toBe('suprimentos');
+    await S.suprimentos(ctx(SUP), { id, decisao: 'concluida' });
+    await S.laboratorio(ctx(LAB), { id, decisao: 'reprovar', nc: { setor: 'suprimentos', gravidade: 'moderada', descricao: 'Cor fora do padrão' } });
+    p = await pedido(id);
+    expect(p.etapa).toBe('suprimentos');
+    const ind = calcular(await repo.list<Pedido>('pedido'), { fluxo: 'todos', dias: null }, agora);
+    expect(ind.nnc.porSetor.suprimentos.moderada).toBe(1);
+
+    // Voltar exige justificativa e etapa anterior.
+    await expect(S.voltar(ctx(SUP), { id, para: 'criacao' })).rejects.toThrow('justificativa');
+    await expect(S.voltar(ctx(SUP), { id, para: 'laboratorio', justificativa: 'x' })).rejects.toThrow('anterior');
+
+    // 8. Regulatório pede alteração da arte: versão inativa (sem download), avisos e e-mail.
+    const alt = await S.alteracaoArte(ctx(REG), { key: 'mascara-omega', descricao: 'Nova advertência', prioridade: 'media', pecas: ['etiqueta'] });
+    prod = await produto('mascara-omega');
+    expect(prod.versoes.find((v) => v.tipo === 'etiqueta' && v.n === 2)).toMatchObject({ status: 'inativa', revisao: { pedido: alt.codigo } });
+    const avisos = await repo.list<Aviso>('aviso');
+    expect(avisos.find((a) => a.setores.includes('pcp') && a.texto.includes('Confira ordens de produção'))).toBeTruthy();
+    expect(alt.email?.destinatarios).toContain(PCP);
+    const pa = await pedido(alt.id);
+    expect(pa.etapa).toBe('prearte');
+    expect(pa.paises).toEqual(['Lituânia', 'Polônia']);
+    expect(pa.fichaBase).toMatchObject({ marca: 'Ybera' });
+    const { decidirArquivo } = await import('@/lib/acesso-arquivo');
+    const metaInativa = (await repo.get<ArquivoMeta>('arquivo', etqs[1]!.arquivo.id))!;
+    expect(await decidirArquivo(repo, ctx(MKT).user, metaInativa, true)).toMatchObject({ ok: false, status: 403 });
+    expect(await decidirArquivo(repo, ctx(MKT).user, metaInativa, false)).toEqual({ ok: true });
+
+    // 9. PMO muda um prazo: novos pedidos usam o novo prazo; o lead time muda.
+    const cfg = await S.lerConfig(repo);
+    const antes = leadTime(cfg, agora).find((l) => l.prio === 'baixa')!.semEtiqueta.fim;
+    const etapas = structuredClone(cfg.etapas);
+    etapas.prearte.baixa = { v: 20, u: 'du' };
+    await expect(S.salvarPrazos(ctx(REG), { etapas })).rejects.toThrow('Só o PMO');
+    await S.salvarPrazos(ctx(PMO), { etapas });
+    const cfg2 = await S.lerConfig(repo);
+    expect(cfg2.por).toBe(PMO);
+    expect(leadTime(cfg2, agora).find((l) => l.prio === 'baixa')!.semEtiqueta.fim).toBeGreaterThan(antes);
+    const novo = await S.criarPedido(ctx(SOL), { produto: 'Shampoo', volumetria: 300, pecas: ['arte'], prioridade: 'baixa' });
+    expect((await pedido(novo.id)).prazoU).toEqual({ v: 20, u: 'du' });
+  });
+
+  it('PCP e solicitante não agem nas etapas; avisos podem ser dispensados por pessoa', async () => {
+    const { id } = await S.criarPedido(ctx(SOL), { produto: 'Óleo', volumetria: 60, pecas: ['arte'], prioridade: 'media' });
+    await expect(S.assumir(ctx(PCP), { id })).rejects.toThrow('Só Marketing');
+    await expect(S.assumir(ctx(SOL), { id })).rejects.toThrow('Só Marketing');
+    await S.comentar(ctx(PCP), { id, texto: 'Acompanhando' });
+    await S.assumir(ctx(MKT), { id });
+    await expect(S.assumir(ctx(SAU), { id })).rejects.toThrow('Já assumida');
+    const p = await pedido(id);
+    expect(p.etapas[0]!.assumidoEm).toBe(agora);
+    expect(p.plano).not.toContain('laboratorio');
+
+    await S.carregarArteAntiga(ctx(PMO), { produto: 'Óleo', peca: 'arte', paises: [], arquivo: await arquivo(PMO, 'a.png', 'x') });
+    await S.alteracaoArte(ctx(REG), { key: 'oleo', descricao: 'Trocar cor', prioridade: 'alta', pecas: ['arte'] });
+    const daPcp = (await S.estado(repo, ctx(PCP).user, agora)).avisos;
+    expect(daPcp).toHaveLength(1);
+    await S.dispensarAviso(ctx(PCP), { id: daPcp[0]!.id });
+    expect((await S.estado(repo, ctx(PCP).user, agora)).avisos).toHaveLength(0);
+    expect((await S.estado(repo, ctx(SOL).user, agora)).avisos).toHaveLength(0);
+  });
+
+  it('suprimentos "não precisa de compra" conclui; o indicador AS conta etapas atrasadas', async () => {
+    const { id } = await S.criarPedido(ctx(SOL), { produto: 'Creme', volumetria: 200, pecas: ['arte'], prioridade: 'alta' });
+    await S.salvarFicha(ctx(MKT), { id, campos: { nome: 'Creme' } });
+    agora = br('2026-12-21T09:00:00'); // muito depois do prazo de 2 dias úteis
+    await S.enviarRegulatorio(ctx(MKT), { id });
+    await S.regPreArte(ctx(REG), { id, decisao: 'aprovar' });
+    await S.anexarPeca(ctx(MKT), { id, peca: 'arte', arquivo: await arquivo(MKT, 'a.png', 'a') });
+    await S.enviarSauana(ctx(MKT), { id });
+    await S.sauana(ctx(SAU), { id, decisao: 'aprovar' });
+    await S.regFinal(ctx(REG), { id, decisao: 'aprovar' });
+    await S.suprimentos(ctx(SUP), { id, decisao: 'sem_compra' });
+    const p = await pedido(id);
+    expect(p.etapa).toBe('concluido');
+    expect(p.concluidoEm).toBe(agora);
+    const ind = calcular([p], { fluxo: 'todos', dias: null }, agora);
+    expect(ind.as.atrasadas).toBe(1);
+    expect(ind.tef.concluidos).toBe(1);
+  });
+});
