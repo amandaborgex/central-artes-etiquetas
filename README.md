@@ -12,8 +12,10 @@ Node 22+ (nesta máquina: `%LOCALAPPDATA%\Programs\nodejs`, fora do PATH).
 & "$env:LOCALAPPDATA\Programs\nodejs\npm.cmd" install
 ```
 
+Como o Node não está no PATH, o `npm run dev` falha ("node não é reconhecido"). Use o Node pelo caminho completo:
+
 ```powershell
-& "$env:LOCALAPPDATA\Programs\nodejs\npm.cmd" run dev
+$env:CA_DATA_DIR = "$env:USERPROFILE\Projetos Claude\central-artes\data"; & "$env:LOCALAPPDATA\Programs\nodejs\node.exe" "$env:USERPROFILE\Projetos Claude\central-artes\node_modules\next\dist\bin\next" dev "$env:USERPROFILE\Projetos Claude\central-artes" --port 3200
 ```
 
 Abra http://localhost:3200 e escolha uma pessoa de teste (uma por setor). Os dados ficam em `data/` (fora do git). O PMO tem o botão **Reiniciar teste**.
