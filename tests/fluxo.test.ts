@@ -254,3 +254,48 @@ describe('roteiro de aceite (seção 15)', () => {
     await expect(S.alteracaoArte(ctx(REG), { key: 'gel', descricao: 'x', pecas: ['arte'] })).rejects.toThrow('data em que deseja');
   });
 });
+
+describe('documentos do produto (dossiê, MSDS, CLV)', () => {
+  it('anexa, substitui por tipo e países, e não vaza para quem não tem setor', async () => {
+    await S.carregarArteAntiga(ctx(PMO), { produto: 'Gel Fixador', peca: 'arte', paises: [], arquivo: await arquivo(PMO, 'g.png', 'g') });
+    const key = 'gel-fixador';
+    const meta = async (id: string) => (await repo.get<ArquivoMeta>('arquivo', id))!;
+
+    // Só Regulatório, Laboratório e PMO anexam; tipo e arquivo obrigatórios; CLV exige país.
+    const d1 = await arquivo(REG, 'dossie.pdf', 'd1', 'application/pdf');
+    await expect(S.anexarDocProduto(ctx(MKT), { key, tipo: 'dossie', arquivo: d1 })).rejects.toThrow('Só o Regulatório');
+    await expect(S.anexarDocProduto(ctx(SOL), { key, tipo: 'dossie', arquivo: d1 })).rejects.toThrow('Só o Regulatório');
+    await expect(S.anexarDocProduto(ctx(REG), { key, tipo: 'outro', arquivo: d1 })).rejects.toThrow('tipo');
+    await expect(S.anexarDocProduto(ctx(REG), { key, tipo: 'clv', arquivo: d1, paises: [] })).rejects.toThrow('país');
+    await expect(S.anexarDocProduto(ctx(REG), { key, tipo: 'msds', arquivo: d1, validade: '31/12/2027' })).rejects.toThrow('validade');
+
+    await S.anexarDocProduto(ctx(REG), { key, tipo: 'dossie', arquivo: d1 });
+    const d2 = await arquivo(REG, 'dossie-v2.pdf', 'd2', 'application/pdf');
+    expect(await S.anexarDocProduto(ctx(REG), { key, tipo: 'dossie', arquivo: d2 })).toMatchObject({ n: 2 });
+    await S.anexarDocProduto(ctx(LAB), { key, tipo: 'msds', arquivo: await arquivo(LAB, 'msds.pdf', 'm1', 'application/pdf'), validade: '2028-01-31' });
+    const clvBr = await arquivo(REG, 'clv-br.pdf', 'c1', 'application/pdf');
+    await S.anexarDocProduto(ctx(PMO), { key, tipo: 'clv', arquivo: clvBr, paises: ['Brasil'], validade: '2027-06-30' });
+    await S.anexarDocProduto(ctx(REG), { key, tipo: 'clv', arquivo: await arquivo(REG, 'clv-pl.pdf', 'c2', 'application/pdf'), paises: ['Polônia'] });
+    // O dossiê não leva país, mesmo se a tela mandar.
+    const prod = await produto(key);
+    const docs = prod.documentos!;
+    expect(docs.map((d) => [d.tipo, d.n, d.status, d.paises.join('+')])).toEqual([
+      ['dossie', 1, 'substituido', ''],
+      ['dossie', 2, 'vigente', ''],
+      ['msds', 1, 'vigente', ''],
+      ['clv', 1, 'vigente', 'Brasil'],
+      ['clv', 2, 'vigente', 'Polônia'], // outro país: não substitui o do Brasil
+    ]);
+    expect(docs.find((d) => d.tipo === 'msds')!.validade).toBe('2028-01-31');
+
+    // Setores veem; quem não tem setor não vê a lista nem o arquivo.
+    const { decidirArquivo } = await import('@/lib/acesso-arquivo');
+    expect((await S.estado(repo, ctx(PCP).user, agora)).produtos.find((p) => p.key === key)!.documentos).toHaveLength(5);
+    expect((await S.estado(repo, ctx(SOL).user, agora)).produtos.find((p) => p.key === key)!.documentos).toEqual([]);
+    expect(await decidirArquivo(repo, ctx(SOL).user, await meta(d2), false)).toMatchObject({ ok: false, status: 404 });
+    expect(await decidirArquivo(repo, ctx(MKT).user, await meta(d2), true)).toEqual({ ok: true });
+    // Versão substituída: só consulta.
+    expect(await decidirArquivo(repo, ctx(MKT).user, await meta(d1), false)).toEqual({ ok: true });
+    expect(await decidirArquivo(repo, ctx(MKT).user, await meta(d1), true)).toMatchObject({ ok: false, status: 403 });
+  });
+});

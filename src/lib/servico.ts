@@ -36,6 +36,11 @@ import {
   type Setor,
   type Usuario,
   type Versao,
+  DOCS_LISTA,
+  DOCS_PRODUTO,
+  SETORES_DOCS,
+  type DocProduto,
+  type TipoDoc,
 } from './tipos';
 
 export class ErroRegra extends Error {
@@ -183,7 +188,7 @@ async function carregarProduto(ctx: Ctx, key: string): Promise<Produto | null> {
   return ctx.repo.get<Produto>('produto', key);
 }
 function produtoNovo(key: string, nome: string): Produto {
-  return { key, nome, versoes: [], fichas: [], comentarios: [] };
+  return { key, nome, versoes: [], fichas: [], comentarios: [], documentos: [] };
 }
 
 function fichaAtual(p: Pedido): FichaVersao | null {
@@ -696,6 +701,40 @@ export async function carregarArteAntiga(ctx: Ctx, e: Record<string, unknown>) {
   return { key: prod.key, n };
 }
 
+/** Dossiê, MSDS ou CLV no produto. O novo do mesmo tipo (e mesmos países) substitui o anterior. */
+export async function anexarDocProduto(ctx: Ctx, e: Record<string, unknown>) {
+  exigirSetor(ctx, SETORES_DOCS, 'Só o Regulatório, o Laboratório de CQ e o PMO anexam documentos do produto.');
+  const prod = typeof e.key === 'string' ? await carregarProduto(ctx, e.key) : null;
+  exigir(prod, 'Produto não encontrado.', 404);
+  const tipo = e.tipo as TipoDoc;
+  exigir(DOCS_LISTA.includes(tipo), 'Escolha o tipo de documento.');
+  const m = await resolverArquivo(ctx, e.arquivo);
+  const paises = DOCS_PRODUTO[tipo].porPais && Array.isArray(e.paises) ? [...new Set(e.paises.filter((x): x is string => typeof x === 'string' && PAISES.includes(x)))].sort() : [];
+  if (tipo === 'clv') exigir(paises.length > 0, 'Informe o país do certificado de livre venda.');
+  const validade = texto(e.validade, 10) || null;
+  exigir(validade === null || dataCampoParaMs(validade) !== null, 'Data de validade inválida.');
+  const docs = (prod.documentos ??= []);
+  const chave = chavePaises(paises);
+  for (const d of docs) if (d.tipo === tipo && d.status === 'vigente' && chavePaises(d.paises) === chave) d.status = 'substituido';
+  const n = Math.max(0, ...docs.filter((d) => d.tipo === tipo).map((d) => d.n)) + 1;
+  const doc: DocProduto = {
+    id: ctx.novoId(),
+    tipo,
+    n,
+    arquivo: arq(m),
+    paises,
+    validade,
+    obs: texto(e.obs, 500),
+    em: ctx.agora,
+    por: ctx.user.email,
+    nome: ctx.user.nome,
+    status: 'vigente',
+  };
+  docs.push(doc);
+  await ctx.repo.put('produto', prod.key, prod);
+  return { id: doc.id, n };
+}
+
 export type RascunhoEmail = { destinatarios: string[]; assunto: string; mensagem: string; envio: ResultadoEnvio | null };
 
 export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promise<{ id: string; codigo: string; prioridade: Prioridade; email: RascunhoEmail | null }> {
@@ -934,6 +973,7 @@ export const COMANDOS = {
   comentar,
   comentarProduto,
   carregarArteAntiga,
+  anexarDocProduto,
   alteracaoArte,
   salvarPrazos,
   salvarPessoa,
@@ -961,7 +1001,8 @@ export type Estado = {
 /** O que o usuário pode ver, filtrado no servidor. */
 export async function estado(repo: Repo, user: Usuario, agora: number): Promise<Estado> {
   const pedidos = (await repo.list<Pedido>('pedido')).filter((p) => podeVerPedido(user, p));
-  const produtos = await repo.list<Produto>('produto');
+  // Documentos do produto (dossiê, MSDS, CLV) só para quem tem setor.
+  const produtos = (await repo.list<Produto>('produto')).map((p) => (user.setor ? { ...p, documentos: p.documentos ?? [] } : { ...p, documentos: [] }));
   const avisos = (await repo.list<Aviso>('aviso'))
     .filter((a) => user.setor && a.setores.includes(user.setor) && !a.dispensadoPor.includes(user.email))
     .sort((a, b) => b.em - a.em);

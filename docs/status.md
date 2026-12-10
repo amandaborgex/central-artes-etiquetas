@@ -55,6 +55,20 @@ Na aba Indicadores, acima das tabelas que já existiam:
   - "Agora" ignora o filtro de período; as médias e as voltas seguem o filtro.
 - Testes: `tests/indicadores.test.ts`.
 
+## Documentos do produto: Dossiê, MSDS e CLV (pedido da PO, 2026-12-10)
+- A página do produto (Galeria) tem a seção **"Documentos do produto"**, com Dossiê do produto, MSDS (ficha de segurança) e CLV (certificado de livre venda).
+- **Versões:**
+  - Cada anexo é uma versão (v1, v2…). O novo do mesmo tipo substitui o anterior.
+  - No CLV, a substituição vale só para os mesmos países. Ele exige país, então pode haver um vigente por país ou conjunto de países.
+  - Versão substituída: ver na tela, sem baixar ("só consulta"), como nas artes.
+- **Validade** opcional em todos:
+  - chip vermelho "Vencido em…";
+  - chip amarelo "Vence em… (N dias)" até 60 dias antes;
+  - sem chip depois disso.
+- **Quem anexa:** Regulatório, Laboratório de CQ e PMO. **Quem vê:** todos os setores.
+  - Quem não tem setor (solicitante) não vê a seção nem o arquivo, nem por link direto (404). Teste "não vaza" em `tests/fluxo.test.ts`.
+- Comando `anexarDocProduto`; campo `documentos` no produto (opcional, para os produtos já gravados).
+
 ## Decisões técnicas (registrar em ADR se o projeto seguir)
 - Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).
 - Fuso fixo UTC-3 (Brasil sem horário de verão). "N dias corridos" vence às 17h do N-ésimo dia.
@@ -64,6 +78,7 @@ Na aba Indicadores, acima das tabelas que já existiam:
 - Comparação de versões usa a anterior do pedido; se não houver, a vigente da galeria do mesmo tipo (preferindo o mesmo conjunto de países).
 
 ## A confirmar com a PO
+- Documentos do produto: quem anexa (hoje Regulatório, Laboratório e PMO) e se o solicitante deve ver (hoje não vê). Aviso automático de CLV/MSDS perto de vencer?
 - Data de corte do prazo em dias corridos (17h, como nos dias úteis?).
 - Se solicitantes podem pedir "Alteração da arte" (hoje: qualquer pessoa; só Regulatório/PMO inativam).
 - Login corporativo, banco definitivo, conta de e-mail que envia (SMTP do Outlook/Office 365 da Ybera, a pedir à TI) e chave do modelo de IA.

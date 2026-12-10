@@ -12,6 +12,10 @@ export function arquivosDoProduto(prod: Produto): Arq[] {
   return [...prod.versoes.map((v) => v.arquivo), ...prod.fichas.flatMap((f) => [...f.anexos, ...(f.img ? [f.img] : [])])];
 }
 
+export function documentosDoProduto(prod: Produto): Arq[] {
+  return (prod.documentos ?? []).map((d) => d.arquivo);
+}
+
 export type DecisaoArquivo = { ok: true } | { ok: false; status: number; msg: string };
 
 /**
@@ -21,6 +25,12 @@ export type DecisaoArquivo = { ok: true } | { ok: false; status: number; msg: st
  */
 export async function decidirArquivo(repo: Repo, user: Usuario, meta: ArquivoMeta, baixar: boolean): Promise<DecisaoArquivo> {
   const produtos = await repo.list<Produto>('produto');
+  const docs = produtos.flatMap((prod) => prod.documentos ?? []).filter((d) => d.arquivo.id === meta.id);
+  // Dossiê, MSDS e CLV: só quem tem setor, mesmo que o arquivo também esteja em outro lugar.
+  if (docs.length && user.setor === null) return { ok: false, status: 404, msg: 'Arquivo não encontrado.' };
+  if (docs.length && baixar && !docs.some((d) => d.status === 'vigente')) {
+    return { ok: false, status: 403, msg: 'Documento substituído: só para consulta.' };
+  }
   if (user.setor === null && meta.por !== user.email) {
     const pedidos = (await repo.list<Pedido>('pedido')).filter((p) => p.criadoPor === user.email);
     const noPedido = pedidos.some((p) => arquivosDoPedido(p).some((a) => a.id === meta.id));

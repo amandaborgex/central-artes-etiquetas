@@ -6,6 +6,7 @@ import { prioridadePorData } from '@/lib/prazos';
 import { dataCampoParaMs } from '@/lib/tempo';
 import { montarPlano, PECAS, PECAS_LISTA, PRIORIDADES, type Arq, type Peca, type Prioridade, type Produto, type Versao } from '@/lib/tipos';
 import type { RascunhoEmail } from '@/lib/servico';
+import { DocumentosProduto } from './documentos';
 import { FichaLeitura, VersoesFicha } from './ficha';
 import { baixarPng } from './pdfjs';
 import { AvisoForaLeadTime, Capa, ChipPrioridade, EnviarArquivos, Erro, Modal, SelecaoPaises, urlArquivo, useCentral, VerNaTela, Visualizador } from './ui';
@@ -420,6 +421,8 @@ export function TelaProduto({ chave, aoFechar }: { chave: string; aoFechar: () =
           })}
         </ul>
       </section>
+
+      <DocumentosProduto prod={prod} aoVer={setVer} />
 
       <section className="secao">
         <h3>Ficha técnica atual</h3>

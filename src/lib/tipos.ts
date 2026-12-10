@@ -211,6 +211,34 @@ export type Produto = {
   versoes: Versao[];
   fichas: FichaVersao[];
   comentarios: Comentario[];
+  /** Dossiê, MSDS e CLV. Ausente em produtos gravados antes de 2026-12-10. */
+  documentos?: DocProduto[];
+};
+
+export type TipoDoc = 'dossie' | 'msds' | 'clv';
+export const DOCS_PRODUTO: Record<TipoDoc, { nome: string; ajuda: string; porPais: boolean }> = {
+  dossie: { nome: 'Dossiê do produto', ajuda: 'Documento técnico completo do produto.', porPais: false },
+  msds: { nome: 'MSDS (ficha de segurança)', ajuda: 'Ficha de informações de segurança. Informe a validade ou a data de revisão, se houver.', porPais: false },
+  clv: { nome: 'CLV (certificado de livre venda)', ajuda: 'Um certificado por país ou conjunto de países, com a validade.', porPais: true },
+};
+export const DOCS_LISTA = Object.keys(DOCS_PRODUTO) as TipoDoc[];
+/** Quem anexa documentos do produto. Todos os setores veem; quem não tem setor não vê. */
+export const SETORES_DOCS: Setor[] = ['regulatorio', 'laboratorio', 'pmo'];
+
+export type DocProduto = {
+  id: string;
+  tipo: TipoDoc;
+  n: number;
+  arquivo: Arq;
+  paises: string[];
+  /** AAAA-MM-DD ou null. */
+  validade: string | null;
+  obs: string;
+  em: number;
+  por: string;
+  nome: string;
+  /** Vigente: o último do tipo (e dos mesmos países). Substituído: só para consulta. */
+  status: 'vigente' | 'substituido';
 };
 
 export type Aviso = {
