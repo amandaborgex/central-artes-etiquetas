@@ -148,6 +148,8 @@ export type Pedido = {
   exportacao: boolean;
   fluxo: 'arte' | 'exportacao';
   embarque: string | null; // AAAA-MM-DD
+  /** Data em que quem pediu quer o processo todo concluído (AAAA-MM-DD). Define a prioridade. */
+  dataDesejada: string | null;
   descricao: string;
   prioridade: Prioridade;
   anexos: Arq[];

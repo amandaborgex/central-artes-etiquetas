@@ -1,10 +1,10 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { encadear, prazoDaEtapa } from '@/lib/prazos';
+import { encadear, prazoDaEtapa, prioridadePorData } from '@/lib/prazos';
 import { dataCampoParaMs, descreverPrazo, diasCorridosEntre, diasUteisEntre, fmtData } from '@/lib/tempo';
 import { chaveProduto, ETAPAS, montarPlano, PECAS, PECAS_FORMULARIO, PRIORIDADES, PRIORIDADES_ORDEM, type Arq, type Peca, type Prioridade } from '@/lib/tipos';
-import { EnviarArquivos, Erro, SelecaoPaises, useCentral } from './ui';
+import { ChipPrioridade, EnviarArquivos, Erro, SelecaoPaises, useCentral } from './ui';
 
 export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) {
   const { estado, agora, acao, avisar } = useCentral();
@@ -15,8 +15,7 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
   const [pecas, setPecas] = useState<Peca[]>([]);
   const [exportacao, setExportacao] = useState<boolean | null>(null);
   const [embarque, setEmbarque] = useState('');
-  const [prioridade, setPrioridade] = useState<Prioridade>('media');
-  const [prioridadeTocada, setPrioridadeTocada] = useState(false);
+  const [dataDesejada, setDataDesejada] = useState('');
   const [descricao, setDescricao] = useState('');
   const [anexos, setAnexos] = useState<Arq[]>([]);
   const [erro, setErro] = useState('');
@@ -28,12 +27,16 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
   }, [produto, estado.produtos]);
   const podeExportar = pecas.includes('rotulo') || pecas.includes('etiqueta');
   const ehExportacao = podeExportar && exportacao === true;
-  const prio: Prioridade = ehExportacao && !prioridadeTocada ? 'alta' : prioridade;
-
   const plano = montarPlano(pecas.length ? pecas : ['arte']);
-  const previsao = encadear(estado.config, plano, prio, agora);
-  const embarqueMs = embarque ? dataCampoParaMs(embarque) : null;
-  const passaDoEmbarque = ehExportacao && embarqueMs !== null && previsao > embarqueMs;
+  const embarqueMs = ehExportacao && embarque ? dataCampoParaMs(embarque) : null;
+  const desejadaMs = dataDesejada ? dataCampoParaMs(dataDesejada) : null;
+  // Mesma regra do servidor: a prioridade sai da data desejada (ou do embarque, se vier antes).
+  const alvo = desejadaMs === null ? null : embarqueMs !== null ? Math.min(desejadaMs, embarqueMs) : desejadaMs;
+  const calc = alvo === null ? null : prioridadePorData(estado.config, plano, agora, alvo);
+  const prio: Prioridade | null = calc?.prioridade ?? null;
+  const previsao = prio ? encadear(estado.config, plano, prio, agora) : null;
+  const passaDoEmbarque = ehExportacao && embarqueMs !== null && previsao !== null && previsao > embarqueMs;
+  const desejadaNoPassado = desejadaMs !== null && desejadaMs < agora;
 
   function alternarPeca(x: Peca) {
     setPecas((l) => (l.includes(x) ? l.filter((y) => y !== x) : [...l, x]));
@@ -48,9 +51,11 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
     if (podeExportar && exportacao === null) return setErro('Responda se é para exportação.');
     if (ehExportacao && !paises.length) return setErro('Para exportação, informe o país.');
     if (ehExportacao && !embarque) return setErro('Para exportação, informe a data de embarque.');
+    if (!dataDesejada) return setErro('Informe a data em que deseja o processo todo concluído.');
+    if (desejadaNoPassado) return setErro('A data desejada de conclusão não pode estar no passado.');
     setEnviando(true);
     try {
-      const r = await acao<{ id: string; codigo: string }>('criarPedido', {
+      const r = await acao<{ id: string; codigo: string; prioridade: Prioridade }>('criarPedido', {
         produto,
         volumetria: Number(volumetria.replace(',', '.')),
         quantidade: quantidade === '' ? null : Number(quantidade),
@@ -58,11 +63,11 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
         pecas,
         exportacao: ehExportacao,
         embarque: ehExportacao ? embarque : null,
-        prioridade: prio,
+        dataDesejada,
         descricao,
         anexos: anexos.map((a) => a.id),
       });
-      avisar(`Solicitação ${r.codigo} aberta.`);
+      avisar(`Solicitação ${r.codigo} aberta com ${PRIORIDADES[r.prioridade].toLowerCase()}.`);
       aoCriar(r.id);
     } catch (err) {
       setErro((err as Error).message);
@@ -132,26 +137,37 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
         )}
       </div>
 
-      <fieldset>
-        <legend>Prioridade</legend>
-        <div className="opcoes">
-          {PRIORIDADES_ORDEM.map((x) => (
-            <label key={x}>
-              <input
-                type="radio"
-                name="prio"
-                checked={prio === x}
-                onChange={() => {
-                  setPrioridade(x);
-                  setPrioridadeTocada(true);
-                }}
-              />
-              <span className={`luz luz-${x}`} style={{ width: 12, height: 12 }} aria-hidden="true" /> {PRIORIDADES[x]}
-            </label>
-          ))}
-        </div>
-        {ehExportacao && !prioridadeTocada && <small className="ajuda">Sugerida alta por ser exportação.</small>}
-      </fieldset>
+      <div className="campo" style={{ maxWidth: 360 }}>
+        <label htmlFor="n-desejada">Quando deseja o processo todo concluído? (obrigatório)</label>
+        <small id="n-desejada-ajuda">A prioridade é definida automaticamente por esta data.</small>
+        <input id="n-desejada" type="date" value={dataDesejada} onChange={(e) => setDataDesejada(e.target.value)} aria-describedby="n-desejada-ajuda" />
+        {desejadaNoPassado && <div className="erro-campo">A data não pode estar no passado.</div>}
+      </div>
+
+      <div className="cartao" style={{ boxShadow: 'none', marginBottom: '0.85rem' }} aria-live="polite">
+        <strong>Prioridade:</strong>{' '}
+        {prio && calc && !desejadaNoPassado ? (
+          <>
+            <ChipPrioridade prio={prio} />
+            <div className="ajuda" style={{ marginTop: 6 }}>
+              {calc.atende
+                ? prio === 'baixa'
+                  ? 'A data dá folga: segue os prazos normais.'
+                  : `Com prioridade ${prio === 'media' ? 'média' : 'alta'} o processo termina a tempo; com uma prioridade menor, não.`
+                : `Nem a prioridade alta termina até a data (previsão ${fmtData(calc.previsoes.alta)}). A solicitação abre como alta, mas a data é arriscada.`}
+              {embarqueMs !== null && desejadaMs !== null && embarqueMs < desejadaMs && ' O embarque vem antes da data desejada e foi usado como limite.'}
+            </div>
+            <div className="ajuda">
+              Previsão por prioridade:{' '}
+              {PRIORIDADES_ORDEM.map((x) => `${PRIORIDADES[x].replace('Prioridade ', '')} ${fmtData(calc.previsoes[x])}`).join(' · ')}
+            </div>
+          </>
+        ) : (
+          <span className="ajuda" style={{ display: 'inline' }}>
+            informe a data desejada para calcular.
+          </span>
+        )}
+      </div>
 
       <div className="campo">
         <label htmlFor="n-desc">Descreva a solicitação</label>
@@ -161,17 +177,19 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
 
       <EnviarArquivos rotulo="Anexos" valor={anexos} aoMudar={setAnexos} />
 
-      <div className={`alerta ${passaDoEmbarque ? 'alerta-erro' : 'alerta-info'}`} aria-live="polite">
-        <strong>Estimativa (sem ajustes): conclusão em {fmtData(previsao)}</strong> · {diasCorridosEntre(agora, previsao)} dias corridos,{' '}
-        {diasUteisEntre(agora, previsao)} dias úteis.
-        <div className="ajuda" style={{ color: 'inherit' }}>
-          {plano
-            .filter((e) => e !== 'concluido')
-            .map((e) => `${ETAPAS[e].nome}: ${descreverPrazo(prazoDaEtapa(estado.config, e, prio)!)}`)
-            .join(' · ')}
+      {prio && previsao !== null && !desejadaNoPassado && (
+        <div className={`alerta ${passaDoEmbarque || (calc && !calc.atende) ? 'alerta-erro' : 'alerta-info'}`} aria-live="polite">
+          <strong>Estimativa (sem ajustes): conclusão em {fmtData(previsao)}</strong> · {diasCorridosEntre(agora, previsao)} dias corridos,{' '}
+          {diasUteisEntre(agora, previsao)} dias úteis.
+          <div className="ajuda" style={{ color: 'inherit' }}>
+            {plano
+              .filter((e) => e !== 'concluido')
+              .map((e) => `${ETAPAS[e].nome}: ${descreverPrazo(prazoDaEtapa(estado.config, e, prio)!)}`)
+              .join(' · ')}
+          </div>
+          {passaDoEmbarque && <div>Atenção: a previsão passa da data de embarque.</div>}
         </div>
-        {passaDoEmbarque && <div>Atenção: a previsão passa da data de embarque.</div>}
-      </div>
+      )}
 
       <Erro msg={erro} />
       <button className="btn btn-primario" type="submit" disabled={enviando}>

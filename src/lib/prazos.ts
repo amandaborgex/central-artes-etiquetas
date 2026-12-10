@@ -47,6 +47,29 @@ export function previsaoPedido(cfg: ConfigPrazos, p: Pick<Pedido, 'plano' | 'eta
   return encadear(cfg, p.plano.slice(i + 1), p.prioridade, Math.max(atualFim, agora));
 }
 
+export type PrioridadePorData = {
+  prioridade: Prioridade;
+  /** false quando nem a prioridade alta conclui até a data desejada. */
+  atende: boolean;
+  previsoes: Record<Prioridade, number>;
+};
+
+/**
+ * A prioridade sai da data desejada, nunca da escolha de quem pede: é a mais baixa cuja
+ * previsão (soma dos prazos, sem ajustes) termina até a data. Se nenhuma termina, fica alta.
+ */
+export function prioridadePorData(cfg: ConfigPrazos, plano: EtapaId[], agora: number, alvo: number): PrioridadePorData {
+  const previsoes = {
+    baixa: encadear(cfg, plano, 'baixa', agora),
+    media: encadear(cfg, plano, 'media', agora),
+    alta: encadear(cfg, plano, 'alta', agora),
+  };
+  for (const p of ['baixa', 'media', 'alta'] as Prioridade[]) {
+    if (previsoes[p] <= alvo) return { prioridade: p, atende: true, previsoes };
+  }
+  return { prioridade: 'alta', atende: false, previsoes };
+}
+
 export type LinhaLeadTime = {
   prio: Prioridade;
   comEtiqueta: { fim: number; corridos: number; uteis: number };

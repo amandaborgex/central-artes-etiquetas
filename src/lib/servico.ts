@@ -2,9 +2,9 @@
 // resolvido pelo cadastro: as permissões valem aqui, não só na tela.
 import { limparCampos } from './ficha';
 import { AVISO_IA, type Comparador } from './ia';
-import { encadear, prazoDaEtapa, previsaoPedido, prazosIniciais } from './prazos';
+import { encadear, prazoDaEtapa, previsaoPedido, prazosIniciais, prioridadePorData } from './prazos';
 import type { ArquivoMeta, Repo } from './repo';
-import { aplicarPrazo, dataCampoParaMs, diaDe, type Prazo } from './tempo';
+import { aplicarPrazo, dataCampoParaMs, diaDe, fmtData, type Prazo } from './tempo';
 import {
   chavePaises,
   chaveProduto,
@@ -221,19 +221,27 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
     embarque = texto(e.embarque, 10);
     exigir(dataCampoParaMs(embarque) !== null, 'Para exportação, informe a data de embarque.');
   }
-  const prioridade = e.prioridade;
-  exigir(ehPrioridade(prioridade), 'Escolha a prioridade.');
+  const dataDesejada = texto(e.dataDesejada, 10);
+  const alvoDesejado = dataCampoParaMs(dataDesejada);
+  exigir(alvoDesejado !== null, 'Informe a data em que deseja o processo todo concluído.');
+  exigir(alvoDesejado >= ctx.agora, 'A data desejada de conclusão não pode estar no passado.');
   const descricao = texto(e.descricao);
   const anexos = (await resolverArquivos(ctx, e.anexos)).map(arq);
 
   const cfg = await lerConfig(ctx.repo);
+  // A prioridade não é escolhida: sai da data desejada (e do embarque, quando for antes dela).
+  const planoPrevisto = montarPlano(pecas);
+  const embarqueMs = embarque ? dataCampoParaMs(embarque) : null;
+  const alvo = embarqueMs !== null ? Math.min(alvoDesejado, embarqueMs) : alvoDesejado;
+  const calc = prioridadePorData(cfg, planoPrevisto, ctx.agora, alvo);
+  const prioridade = calc.prioridade;
   const key = chaveProduto(produto);
   exigir(key, 'Nome do produto inválido.');
   const existente = await carregarProduto(ctx, key);
   const ultimaFicha = existente?.fichas.at(-1);
   const fichaBase: Campos = ultimaFicha ? { ...ultimaFicha.campos } : { nome: produto, volume: `${String(volumetria).replace('.', ',')} ml` };
 
-  const plano = montarPlano(pecas);
+  const plano = planoPrevisto;
   const p: Pedido = {
     id: ctx.novoId(),
     codigo: await novoCodigo(ctx),
@@ -248,6 +256,7 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
     exportacao,
     fluxo: exportacao ? 'exportacao' : 'arte',
     embarque,
+    dataDesejada,
     descricao,
     prioridade,
     anexos,
@@ -282,8 +291,19 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
   };
   entrarEtapa(p, 'prearte', ctx, cfg);
   hist(p, ctx, 'Solicitação aberta', descricao || undefined);
+  hist(
+    p,
+    ctx,
+    `${PRIORIDADES[prioridade]}, definida pela data desejada (${fmtData(alvoDesejado)})`,
+    [
+      embarqueMs !== null && embarqueMs < alvoDesejado ? `O embarque (${fmtData(embarqueMs)}) vem antes e foi usado como limite.` : '',
+      calc.atende ? '' : `Nem a prioridade alta conclui até a data: previsão ${fmtData(calc.previsoes.alta)}.`,
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined,
+  );
   await salvarPedido(ctx, p);
-  return { id: p.id, codigo: p.codigo };
+  return { id: p.id, codigo: p.codigo, prioridade, atende: calc.atende };
 }
 
 export async function assumir(ctx: Ctx, e: Record<string, unknown>) {
@@ -715,6 +735,7 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
     exportacao: false,
     fluxo: 'arte',
     embarque: null,
+    dataDesejada: null,
     descricao: motivo,
     prioridade,
     anexos,

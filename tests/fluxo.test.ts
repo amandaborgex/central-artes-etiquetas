@@ -54,7 +54,7 @@ describe('roteiro de aceite (seção 15)', () => {
     await expect(S.carregarArteAntiga(ctx(MKT), { produto: 'X', peca: 'arte', paises: [], arquivo: 'x' })).rejects.toThrow('Só o PMO');
 
     // 2. Solicitante abre pedido de rótulo + etiqueta para exportação: país e embarque exigidos; plano com Laboratório.
-    const base = { produto: 'Máscara Omega', volumetria: 250.5, pecas: ['rotulo', 'etiqueta'], exportacao: true, prioridade: 'alta' };
+    const base = { produto: 'Máscara Omega', volumetria: 250.5, pecas: ['rotulo', 'etiqueta'], exportacao: true, dataDesejada: '2027-06-01' };
     await expect(S.criarPedido(ctx(SOL), { ...base, paises: [] })).rejects.toThrow('país');
     await expect(S.criarPedido(ctx(SOL), { ...base, paises: ['Lituânia', 'Polônia'] })).rejects.toThrow('embarque');
     const { id } = await S.criarPedido(ctx(SOL), { ...base, paises: ['Lituânia', 'Polônia'], embarque: '2027-03-10', descricao: 'Novo rótulo' });
@@ -67,7 +67,7 @@ describe('roteiro de aceite (seção 15)', () => {
     expect(p.previsaoInicial).toBeGreaterThan(agora);
 
     // Solicitante não vê pedido de outra pessoa; setores veem tudo.
-    const outro = await S.criarPedido(ctx(MKT), { produto: 'Outro', volumetria: 100, pecas: ['arte'], prioridade: 'baixa' });
+    const outro = await S.criarPedido(ctx(MKT), { produto: 'Outro', volumetria: 100, pecas: ['arte'], dataDesejada: '2028-01-01' });
     expect((await S.estado(repo, ctx(SOL).user, agora)).pedidos.map((x) => x.id)).toEqual([id]);
     await expect(S.comentar(ctx(SOL), { id: outro.id, texto: 'oi' })).rejects.toThrow('não encontrada');
     expect((await S.estado(repo, ctx(PCP).user, agora)).pedidos).toHaveLength(2);
@@ -162,12 +162,12 @@ describe('roteiro de aceite (seção 15)', () => {
     const cfg2 = await S.lerConfig(repo);
     expect(cfg2.por).toBe(PMO);
     expect(leadTime(cfg2, agora).find((l) => l.prio === 'baixa')!.semEtiqueta.fim).toBeGreaterThan(antes);
-    const novo = await S.criarPedido(ctx(SOL), { produto: 'Shampoo', volumetria: 300, pecas: ['arte'], prioridade: 'baixa' });
+    const novo = await S.criarPedido(ctx(SOL), { produto: 'Shampoo', volumetria: 300, pecas: ['arte'], dataDesejada: '2028-06-01' });
     expect((await pedido(novo.id)).prazoU).toEqual({ v: 20, u: 'du' });
   });
 
   it('PCP e solicitante não agem nas etapas; avisos podem ser dispensados por pessoa', async () => {
-    const { id } = await S.criarPedido(ctx(SOL), { produto: 'Óleo', volumetria: 60, pecas: ['arte'], prioridade: 'media' });
+    const { id } = await S.criarPedido(ctx(SOL), { produto: 'Óleo', volumetria: 60, pecas: ['arte'], dataDesejada: '2027-12-31' });
     await expect(S.assumir(ctx(PCP), { id })).rejects.toThrow('Só Marketing');
     await expect(S.assumir(ctx(SOL), { id })).rejects.toThrow('Só Marketing');
     await S.comentar(ctx(PCP), { id, texto: 'Acompanhando' });
@@ -187,7 +187,7 @@ describe('roteiro de aceite (seção 15)', () => {
   });
 
   it('suprimentos "não precisa de compra" conclui; o indicador AS conta etapas atrasadas', async () => {
-    const { id } = await S.criarPedido(ctx(SOL), { produto: 'Creme', volumetria: 200, pecas: ['arte'], prioridade: 'alta' });
+    const { id } = await S.criarPedido(ctx(SOL), { produto: 'Creme', volumetria: 200, pecas: ['arte'], dataDesejada: '2026-12-20' });
     await S.salvarFicha(ctx(MKT), { id, campos: { nome: 'Creme' } });
     agora = br('2026-12-21T09:00:00'); // muito depois do prazo de 2 dias úteis
     await S.enviarRegulatorio(ctx(MKT), { id });
@@ -203,5 +203,32 @@ describe('roteiro de aceite (seção 15)', () => {
     const ind = calcular([p], { fluxo: 'todos', dias: null }, agora);
     expect(ind.as.atrasadas).toBe(1);
     expect(ind.tef.concluidos).toBe(1);
+  });
+
+  it('a prioridade sai da data desejada, não da escolha de quem pede', async () => {
+    const cfg = await S.lerConfig(repo);
+    const { prioridadePorData } = await import('@/lib/prazos');
+    const { montarPlano } = await import('@/lib/tipos');
+    const prev = prioridadePorData(cfg, montarPlano(['arte']), agora, Infinity).previsoes;
+    const dia = (ms: number) => new Date(ms - 3 * 3600_000).toISOString().slice(0, 10);
+    const criar = (dataDesejada: string, extra: Record<string, unknown> = {}) =>
+      S.criarPedido(ctx(SOL), { produto: 'Gel', volumetria: 100, pecas: ['arte'], dataDesejada, prioridade: 'alta', ...extra });
+
+    // Data folgada → baixa, mesmo pedindo "alta".
+    expect((await pedido((await criar(dia(prev.baixa))).id)).prioridade).toBe('baixa');
+    // Data entre a previsão média e a baixa → média.
+    expect((await pedido((await criar(dia(prev.media))).id)).prioridade).toBe('media');
+    // Data apertada → alta; e se nem a alta atende, avisa no histórico.
+    const apertado = await criar('2026-12-10');
+    expect(apertado).toMatchObject({ prioridade: 'alta', atende: false });
+    expect((await pedido(apertado.id)).historico.at(-1)!.obs).toContain('Nem a prioridade alta conclui');
+    // Exportação: o embarque, quando vem antes, é o limite.
+    const exp = await S.criarPedido(ctx(SOL), {
+      produto: 'Gel', volumetria: 100, pecas: ['rotulo'], exportacao: true, paises: ['Chile'], embarque: '2027-01-08', dataDesejada: '2028-01-01',
+    });
+    expect(exp.prioridade).not.toBe('baixa');
+    // Data obrigatória e não pode estar no passado.
+    await expect(criar('')).rejects.toThrow('data em que deseja');
+    await expect(criar('2026-12-01')).rejects.toThrow('passado');
   });
 });

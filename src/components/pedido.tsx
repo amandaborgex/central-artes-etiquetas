@@ -55,6 +55,7 @@ export function DetalhePedido({ id, aoFechar }: { id: string; aoFechar: () => vo
           <Dado r="Prioridade">
             <ChipPrioridade prio={p.prioridade} />
           </Dado>
+          <Dado r="Conclusão desejada">{p.dataDesejada ? `${fmtDataCampo(p.dataDesejada)} (define a prioridade)` : '—'}</Dado>
           <Dado r="Exportação">{p.exportacao ? `Sim · embarque ${fmtDataCampo(p.embarque)}` : 'Não'}</Dado>
           <Dado r="Volumetria">{p.volumetria ? `${String(p.volumetria).replace('.', ',')} ml` : 'Não informada'}</Dado>
           <Dado r="Quantidade">{p.quantidade !== null ? `${p.quantidade.toLocaleString('pt-BR')} un.` : '—'}</Dado>

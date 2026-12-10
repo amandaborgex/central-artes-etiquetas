@@ -20,6 +20,13 @@
 - Equipe (PMO). Tempo real por consulta a cada 4 s.
 - **Evidências:** 12 testes (calendário e roteiro 1-9 pelo serviço); roteiro 1-10 rodado no servidor real; telas conferidas no navegador; `next build` ok.
 
+## Prioridade pela data desejada (pedido da PO, 2026-12-10)
+- A nova solicitação tem o campo obrigatório **"Quando deseja o processo todo concluído?"**. Quem pede **não escolhe a prioridade**.
+- Regra (servidor, `prioridadePorData` em `src/lib/prazos.ts`): é a prioridade **mais baixa** cuja previsão (soma dos prazos do plano, sem ajustes) termina até a data. Se nem a alta termina, abre como alta e o histórico registra o risco.
+- Exportação: se o embarque vem antes da data desejada, o embarque é o limite.
+- Data no passado é recusada. A prioridade enviada pela tela é ignorada (teste cobre).
+- "Alteração da arte" continua com a prioridade escolhida por quem pede (a confirmar com a PO).
+
 ## Decisões técnicas (registrar em ADR se o projeto seguir)
 - Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).
 - Fuso fixo UTC-3 (Brasil sem horário de verão). "N dias corridos" vence às 17h do N-ésimo dia.
