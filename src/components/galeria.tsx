@@ -8,7 +8,7 @@ import { montarPlano, PECAS, PECAS_LISTA, PRIORIDADES, type Arq, type Peca, type
 import type { RascunhoEmail } from '@/lib/servico';
 import { FichaLeitura, VersoesFicha } from './ficha';
 import { baixarPng } from './pdfjs';
-import { Capa, ChipPrioridade, EnviarArquivos, Erro, Modal, SelecaoPaises, urlArquivo, useCentral, VerNaTela, Visualizador } from './ui';
+import { AvisoForaLeadTime, Capa, ChipPrioridade, EnviarArquivos, Erro, Modal, SelecaoPaises, urlArquivo, useCentral, VerNaTela, Visualizador } from './ui';
 
 type Filtro = 'todas' | Peca | 'pais';
 const SEM_PAIS = 'Sem país informado';
@@ -591,6 +591,7 @@ function AlteracaoArte({ prod, aoFechar, aoCriar }: { prod: Produto; aoFechar: (
         <input id="alt-data" type="date" value={dataDesejada} onChange={(e) => setDataDesejada(e.target.value)} aria-describedby="alt-data-ajuda" />
         {noPassado && <div className="erro-campo">A data não pode estar no passado.</div>}
       </div>
+      {calc && !calc.atende && !noPassado && <AvisoForaLeadTime previsaoAlta={calc.previsoes.alta} agora={agora} />}
       <p aria-live="polite">
         <strong>Prioridade:</strong>{' '}
         {calc && !noPassado ? (
@@ -598,7 +599,6 @@ function AlteracaoArte({ prod, aoFechar, aoCriar }: { prod: Produto; aoFechar: (
             <ChipPrioridade prio={calc.prioridade} />
             <span className="ajuda">
               Previsão de conclusão: {fmtData(calc.previsoes[calc.prioridade])}
-              {!calc.atende && '. Nem a prioridade alta termina até a data: a data é arriscada.'}
             </span>
           </>
         ) : (

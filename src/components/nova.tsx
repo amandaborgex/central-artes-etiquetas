@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { encadear, prazoDaEtapa, prioridadePorData } from '@/lib/prazos';
 import { dataCampoParaMs, descreverPrazo, diasCorridosEntre, diasUteisEntre, fmtData } from '@/lib/tempo';
 import { chaveProduto, ETAPAS, montarPlano, PECAS, PECAS_FORMULARIO, PRIORIDADES, PRIORIDADES_ORDEM, type Arq, type Peca, type Prioridade } from '@/lib/tipos';
-import { ChipPrioridade, EnviarArquivos, Erro, SelecaoPaises, useCentral } from './ui';
+import { AvisoForaLeadTime, ChipPrioridade, EnviarArquivos, Erro, SelecaoPaises, useCentral } from './ui';
 
 export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) {
   const { estado, agora, acao, avisar } = useCentral();
@@ -143,6 +143,7 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
         <input id="n-desejada" type="date" value={dataDesejada} onChange={(e) => setDataDesejada(e.target.value)} aria-describedby="n-desejada-ajuda" />
         {desejadaNoPassado && <div className="erro-campo">A data não pode estar no passado.</div>}
       </div>
+      {calc && !calc.atende && !desejadaNoPassado && <AvisoForaLeadTime previsaoAlta={calc.previsoes.alta} agora={agora} />}
 
       <div className="cartao" style={{ boxShadow: 'none', marginBottom: '0.85rem' }} aria-live="polite">
         <strong>Prioridade:</strong>{' '}
@@ -154,7 +155,7 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
                 ? prio === 'baixa'
                   ? 'A data dá folga: segue os prazos normais.'
                   : `Com prioridade ${prio === 'media' ? 'média' : 'alta'} o processo termina a tempo; com uma prioridade menor, não.`
-                : `Nem a prioridade alta termina até a data (previsão ${fmtData(calc.previsoes.alta)}). A solicitação abre como alta, mas a data é arriscada.`}
+                : 'A data está fora do lead time: a solicitação abre como alta.'}
               {embarqueMs !== null && desejadaMs !== null && embarqueMs < desejadaMs && ' O embarque vem antes da data desejada e foi usado como limite.'}
             </div>
             <div className="ajuda">

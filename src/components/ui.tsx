@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Estado } from '@/lib/servico';
-import { situacaoPrazo } from '@/lib/tempo';
+import { diasUteisEntre, fmtData, situacaoPrazo } from '@/lib/tempo';
 import { ETAPAS, PAISES, type Arq, type Pedido, type Prioridade } from '@/lib/tipos';
 import { abrirPdf, renderizarPagina } from './pdfjs';
 
@@ -383,6 +383,16 @@ export function SelecaoPaises({ valor, aoMudar, rotulo = 'Países', obrigatorio 
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** Data desejada antes do menor lead time possível (o da prioridade alta, sem ajustes). */
+export function AvisoForaLeadTime({ previsaoAlta, agora }: { previsaoAlta: number; agora: number }) {
+  return (
+    <div className="alerta alerta-erro" role="alert">
+      <strong>Data fora do lead time.</strong> Mesmo com prioridade alta, o processo leva {diasUteisEntre(agora, previsaoAlta)} dias úteis e termina em{' '}
+      {fmtData(previsaoAlta)}, sem contar ajustes. Escolha uma data a partir de {fmtData(previsaoAlta)}, ou envie assim sabendo que o prazo é arriscado.
     </div>
   );
 }

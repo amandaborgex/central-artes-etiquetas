@@ -24,6 +24,7 @@
 - A nova solicitação tem o campo obrigatório **"Quando deseja o processo todo concluído?"**. Quem pede **não escolhe a prioridade**.
 - Regra (servidor, `prioridadePorData` em `src/lib/prazos.ts`): é a prioridade **mais baixa** cuja previsão (soma dos prazos do plano, sem ajustes) termina até a data. Se nem a alta termina, abre como alta e o histórico registra o risco.
 - Exportação: se o embarque vem antes da data desejada, o embarque é o limite.
+- Data antes do lead time da prioridade alta: aviso em vermelho "Data fora do lead time" nos dois formulários, com a data mínima possível. É aviso, não bloqueio: a solicitação pode ser enviada.
 - Data no passado é recusada. A prioridade enviada pela tela é ignorada (teste cobre).
 - "Alteração da arte" segue a mesma regra (decisão da PO, 2026-12-10): pede a data desejada, sem escolha de prioridade.
 
