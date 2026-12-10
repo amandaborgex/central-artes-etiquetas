@@ -55,7 +55,7 @@ export function DetalhePedido({ id, aoFechar }: { id: string; aoFechar: () => vo
           <Dado r="Prioridade">
             <ChipPrioridade prio={p.prioridade} />
           </Dado>
-          <Dado r="Conclusão desejada">{p.dataDesejada ? `${fmtDataCampo(p.dataDesejada)} (define a prioridade)` : '—'}</Dado>
+          <Dado r="Data limite do processo">{p.dataDesejada ? `${fmtDataCampo(p.dataDesejada)} (define a prioridade)` : '—'}</Dado>
           <Dado r="Exportação">{p.exportacao ? `Sim · embarque ${fmtDataCampo(p.embarque)}` : 'Não'}</Dado>
           <Dado r="Volumetria">{p.volumetria ? `${String(p.volumetria).replace('.', ',')} ml` : 'Não informada'}</Dado>
           <Dado r="Quantidade">{p.quantidade !== null ? `${p.quantidade.toLocaleString('pt-BR')} un.` : '—'}</Dado>
@@ -153,10 +153,25 @@ function Dado({ r, children }: { r: string; children: React.ReactNode }) {
   );
 }
 
-export function ListaArquivos({ titulo, arqs, aoVer }: { titulo?: string; arqs: Arq[]; aoVer: (a: Arq) => void }) {
+/** `inativos`: arquivos que só podem ser vistos na tela (ex.: pré-arte depois que a arte chegou). */
+export function ListaArquivos({
+  titulo,
+  arqs,
+  aoVer,
+  inativos,
+  motivo,
+}: {
+  titulo?: string;
+  arqs: Arq[];
+  aoVer: (a: Arq) => void;
+  inativos?: Set<string>;
+  motivo?: string;
+}) {
+  const algum = arqs.some((a) => inativos?.has(a.id));
   return (
     <>
       {titulo && <h4>{titulo}</h4>}
+      {algum && motivo && <p className="ajuda">{motivo}</p>}
       <ul className="lista-simples">
         {arqs.map((a) => (
           <li key={a.id} className="linha entre">
@@ -165,9 +180,13 @@ export function ListaArquivos({ titulo, arqs, aoVer }: { titulo?: string; arqs: 
               <button className="btn btn-peq" onClick={() => aoVer(a)}>
                 Ver na tela
               </button>
-              <a className="btn btn-peq" href={urlArquivo(a, true)}>
-                Baixar
-              </a>
+              {inativos?.has(a.id) ? (
+                <span className="ajuda">Inativa para baixar</span>
+              ) : (
+                <a className="btn btn-peq" href={urlArquivo(a, true)}>
+                  Baixar
+                </a>
+              )}
             </span>
           </li>
         ))}

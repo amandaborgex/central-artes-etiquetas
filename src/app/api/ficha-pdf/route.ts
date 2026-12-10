@@ -1,3 +1,4 @@
+import { preArteInativa } from '@/lib/acesso-arquivo';
 import { podeVerPedido } from '@/lib/servico';
 import { PECAS, type Pedido, type Produto } from '@/lib/tipos';
 import { getRepo } from '@/server/db';
@@ -18,13 +19,16 @@ export async function GET(req: Request) {
       if (!p || !podeVerPedido(user, p)) return erro('Solicitação não encontrada.', 404);
       const v = Number(q.get('v'));
       const ficha = p.fichas.find((f) => f.v === v) ?? p.fichas.at(-1) ?? null;
+      const todosPedidos = await repo.list<Pedido>('pedido');
+      const produtos = await repo.list<Produto>('produto');
       bytes = await gerarPdfFicha({
         produto: p.produto,
         codigo: p.codigo,
         ficha,
         agora: Date.now(),
         anexos: [
-          ...(ficha?.anexos ?? []).map((a) => ({ rotulo: 'Anexo da pré-arte', arq: a })),
+          // Pré-arte entra só enquanto a arte não chegou (depois fica inativa para baixar).
+          ...(ficha?.anexos ?? []).filter((a) => !preArteInativa(todosPedidos, produtos, a.id)).map((a) => ({ rotulo: 'Anexo da pré-arte', arq: a })),
           ...p.pecas.flatMap((x) => {
             const a = p.arquivos[x];
             return a ? [{ rotulo: PECAS[x], arq: a }] : [];
@@ -43,7 +47,7 @@ export async function GET(req: Request) {
         ficha,
         agora: Date.now(),
         anexos: [
-          ...(ficha?.anexos ?? []).map((a) => ({ rotulo: 'Anexo da pré-arte', arq: a })),
+          // Na galeria o produto já tem arte: a pré-arte não entra no PDF.
           ...prod.versoes
             .filter((v) => v.status === 'ativa')
             .map((v) => ({ rotulo: `${PECAS[v.tipo]} v${v.n}${v.paises.length ? ` (${v.paises.join(', ')})` : ''}`, arq: v.arquivo })),

@@ -8,6 +8,7 @@
 - **Protótipo direto** (sem fase de spec antes).
 - **Mesma stack da Biblioteca:** Next.js 16 + TypeScript + PGlite, login e e-mail simulados.
 - **IA simulada primeiro:** encaixe pronto em `src/lib/ia.ts`; o modelo com visão entra depois.
+- **Setor Comercial** (2026-12-10): é quem normalmente abre as solicitações. Como setor, acompanha todas, recebe os avisos gerais e vê os documentos do produto. Pessoa de teste: comercial@teste.local.
 
 ## Feito
 - Fluxo completo das 8 etapas, plano por pedido (Laboratório só com etiqueta), assumir, voltar com justificativa, ajustes, NC com retorno ao setor, histórico.
@@ -21,7 +22,7 @@
 - **Evidências:** 12 testes (calendário e roteiro 1-9 pelo serviço); roteiro 1-10 rodado no servidor real; telas conferidas no navegador; `next build` ok.
 
 ## Prioridade pela data desejada (pedido da PO, 2026-12-10)
-- A nova solicitação tem o campo obrigatório **"Quando deseja o processo todo concluído?"**. Quem pede **não escolhe a prioridade**.
+- A nova solicitação tem o campo obrigatório **"Data limite para todo o processo"** (texto revisto pela PO em 2026-12-10). Quem pede **não escolhe a prioridade**.
 - Regra (servidor, `prioridadePorData` em `src/lib/prazos.ts`): é a prioridade **mais baixa** cuja previsão (soma dos prazos do plano, sem ajustes) termina até a data. Se nem a alta termina, abre como alta e o histórico registra o risco.
 - Exportação: se o embarque vem antes da data desejada, o embarque é o limite.
 - Data antes do lead time da prioridade alta: aviso em vermelho "Data fora do lead time" nos dois formulários, com a data mínima possível. É aviso, não bloqueio: a solicitação pode ser enviada.
@@ -65,9 +66,22 @@ Na aba Indicadores, acima das tabelas que já existiam:
   - chip vermelho "Vencido em…";
   - chip amarelo "Vence em… (N dias)" até 60 dias antes;
   - sem chip depois disso.
-- **Quem anexa:** Regulatório, Laboratório de CQ e PMO. **Quem vê:** todos os setores.
-  - Quem não tem setor (solicitante) não vê a seção nem o arquivo, nem por link direto (404). Teste "não vaza" em `tests/fluxo.test.ts`.
+- **Quem anexa:** só o Regulatório. **Quem vê:** só Comercial e Regulatório (decisão da PO, 2026-12-10).
+  - Os outros setores e o solicitante não veem a seção nem o arquivo, nem por link direto (404). Teste "não vaza" em `tests/fluxo.test.ts`.
+- **Aviso automático de validade** (decisão da PO, 2026-12-10):
+  - Uma vez quando faltam até 60 dias e outra quando vence.
+  - Vai como aviso na Central e por e-mail ao Regulatório e ao Comercial.
+  - O servidor confere a cada 10 minutos enquanto alguém usa a Central (`src/server/validades.ts`) e na hora em que o documento é anexado.
+  - A validade vale até o fim do dia informado.
 - Comando `anexarDocProduto`; campo `documentos` no produto (opcional, para os produtos já gravados).
+
+## Pré-arte e foto da galeria (decisões da PO, 2026-12-10)
+- **Pré-arte fica inativa para baixar assim que a arte chega**, isto é, quando o Marketing anexa a primeira peça na Criação das peças.
+  - Continua visível na tela ("Ver na tela").
+  - O servidor recusa o download, inclusive por link direto (403), e a pré-arte inativa sai do "PDF da ficha com anexos".
+  - O histórico registra "Pré-arte inativa para baixar: a arte chegou".
+  - Regra em `preArteInativa` (`src/lib/acesso-arquivo.ts`): cada ficha aponta a solicitação de origem, porque a ficha é copiada para o produto ainda na pré-arte. Ficha antiga sem origem conta como "arte já existe".
+- **Foto do produto na galeria:** sempre a arte na versão final mais recente que existir, mesmo em revisão. Sem peça "Arte", vale a peça final mais recente. Com filtro de peça, a mais recente daquela peça (`src/lib/capa.ts`).
 
 ## Decisões técnicas (registrar em ADR se o projeto seguir)
 - Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).
@@ -78,7 +92,6 @@ Na aba Indicadores, acima das tabelas que já existiam:
 - Comparação de versões usa a anterior do pedido; se não houver, a vigente da galeria do mesmo tipo (preferindo o mesmo conjunto de países).
 
 ## A confirmar com a PO
-- Documentos do produto: quem anexa (hoje Regulatório, Laboratório e PMO) e se o solicitante deve ver (hoje não vê). Aviso automático de CLV/MSDS perto de vencer?
 - Data de corte do prazo em dias corridos (17h, como nos dias úteis?).
 - Se solicitantes podem pedir "Alteração da arte" (hoje: qualquer pessoa; só Regulatório/PMO inativam).
 - Login corporativo, banco definitivo, conta de e-mail que envia (SMTP do Outlook/Office 365 da Ybera, a pedir à TI) e chave do modelo de IA.

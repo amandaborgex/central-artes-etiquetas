@@ -1,6 +1,6 @@
 import type { Prazo } from './tempo';
 
-export type Setor = 'marketing' | 'regulatorio' | 'suprimentos' | 'laboratorio' | 'pmo' | 'pcp';
+export type Setor = 'marketing' | 'regulatorio' | 'suprimentos' | 'laboratorio' | 'pmo' | 'pcp' | 'comercial';
 export const SETORES: Record<Setor, string> = {
   marketing: 'Marketing',
   regulatorio: 'Regulatório',
@@ -8,6 +8,7 @@ export const SETORES: Record<Setor, string> = {
   laboratorio: 'Laboratório de CQ',
   pmo: 'PMO',
   pcp: 'PCP',
+  comercial: 'Comercial',
 };
 export const SETORES_LISTA = Object.keys(SETORES) as Setor[];
 export function nomeSetor(s: Setor | null | undefined): string {
@@ -222,8 +223,10 @@ export const DOCS_PRODUTO: Record<TipoDoc, { nome: string; ajuda: string; porPai
   clv: { nome: 'CLV (certificado de livre venda)', ajuda: 'Um certificado por país ou conjunto de países, com a validade.', porPais: true },
 };
 export const DOCS_LISTA = Object.keys(DOCS_PRODUTO) as TipoDoc[];
-/** Quem anexa documentos do produto. Todos os setores veem; quem não tem setor não vê. */
-export const SETORES_DOCS: Setor[] = ['regulatorio', 'laboratorio', 'pmo'];
+/** Documentos do produto (decisão da PO, 2026-12-10): só o Regulatório anexa; só Comercial e Regulatório veem. */
+export const SETORES_DOCS: Setor[] = ['regulatorio'];
+export const SETORES_VEEM_DOCS: Setor[] = ['regulatorio', 'comercial'];
+export const podeVerDocs = (setor: Setor | null | undefined) => !!setor && SETORES_VEEM_DOCS.includes(setor);
 
 export type DocProduto = {
   id: string;
@@ -239,7 +242,13 @@ export type DocProduto = {
   nome: string;
   /** Vigente: o último do tipo (e dos mesmos países). Substituído: só para consulta. */
   status: 'vigente' | 'substituido';
+  /** Avisos de validade já enviados, para não repetir. */
+  avisosValidade?: FaseValidade[];
 };
+
+/** "60": faltam até 60 dias. "vencido": a validade passou. */
+export type FaseValidade = '60' | 'vencido';
+export const DIAS_AVISO_VALIDADE = 60;
 
 export type Aviso = {
   id: string;

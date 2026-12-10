@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { dataCampoParaMs, fmtDataCampo, fmtDataHora } from '@/lib/tempo';
-import { DOCS_LISTA, DOCS_PRODUTO, SETORES_DOCS, type Arq, type DocProduto, type Produto, type TipoDoc } from '@/lib/tipos';
+import { fimDoDiaCampo, fmtDataCampo, fmtDataHora } from '@/lib/tempo';
+import { DOCS_LISTA, DOCS_PRODUTO, podeVerDocs, SETORES_DOCS, type Arq, type DocProduto, type Produto, type TipoDoc } from '@/lib/tipos';
 import { EnviarArquivos, Erro, SelecaoPaises, urlArquivo, useCentral } from './ui';
 
 const DIA = 86_400_000;
@@ -10,7 +10,7 @@ const DIA = 86_400_000;
 /** Situação da validade: vencido, vence em até 60 dias, ou em dia. */
 function Validade({ d, agora }: { d: DocProduto; agora: number }) {
   if (!d.validade) return <span className="ajuda">Sem validade informada</span>;
-  const fim = (dataCampoParaMs(d.validade) ?? 0) + DIA - 1;
+  const fim = fimDoDiaCampo(d.validade) ?? 0;
   const dias = Math.ceil((fim - agora) / DIA);
   if (fim < agora)
     return (
@@ -30,9 +30,9 @@ function Validade({ d, agora }: { d: DocProduto; agora: number }) {
 export function DocumentosProduto({ prod, aoVer }: { prod: Produto; aoVer: (a: Arq) => void }) {
   const { estado, agora } = useCentral();
   const [anexar, setAnexar] = useState(false);
-  if (!estado.user.setor) return null;
+  if (!podeVerDocs(estado.user.setor)) return null;
   const docs = prod.documentos ?? [];
-  const pode = SETORES_DOCS.includes(estado.user.setor);
+  const pode = !!estado.user.setor && SETORES_DOCS.includes(estado.user.setor);
 
   return (
     <section className="secao">
@@ -44,7 +44,7 @@ export function DocumentosProduto({ prod, aoVer }: { prod: Produto; aoVer: (a: A
           </button>
         )}
       </div>
-      <p className="ajuda">Dossiê, MSDS e CLV. Visíveis para todos os setores. Anexam: Regulatório, Laboratório de CQ e PMO.</p>
+      <p className="ajuda">Dossiê, MSDS e CLV. Visíveis só para o Regulatório e o Comercial. Quem anexa: Regulatório.</p>
       {anexar && <FormDoc prod={prod} aoFechar={() => setAnexar(false)} />}
 
       {DOCS_LISTA.map((tipo) => {
@@ -120,7 +120,7 @@ function FormDoc({ prod, aoFechar }: { prod: Produto; aoFechar: () => void }) {
   const [obs, setObs] = useState('');
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState(false);
-  const vencida = validade !== '' && (dataCampoParaMs(validade) ?? Infinity) + DIA <= agora;
+  const vencida = validade !== '' && (fimDoDiaCampo(validade) ?? Infinity) < agora;
 
   async function salvar() {
     setErro('');

@@ -10,10 +10,16 @@ export const PESSOAS_TESTE: Pessoa[] = [
   { email: 'suprimentos@teste.local', nome: 'Sérgio Alves', setor: 'suprimentos' },
   { email: 'laboratorio@teste.local', nome: 'Lúcia Prado', setor: 'laboratorio' },
   { email: 'pcp@teste.local', nome: 'Pedro Campos', setor: 'pcp' },
+  { email: 'comercial@teste.local', nome: 'Carla Nunes', setor: 'comercial' },
   { email: 'solicitante@teste.local', nome: 'Sofia Ramos', setor: null },
 ];
 
 export async function semear(repo: Repo) {
-  if ((await repo.list('pessoa')).length > 0) return;
+  const existentes = await repo.list<Pessoa>('pessoa');
+  if (existentes.length > 0) {
+    // Base já semeada: só acrescenta pessoas de teste de setores novos (ex.: Comercial).
+    for (const p of PESSOAS_TESTE) if (p.setor && !existentes.some((x) => x.setor === p.setor)) await repo.put('pessoa', p.email, p);
+    return;
+  }
   for (const p of PESSOAS_TESTE) await repo.put('pessoa', p.email, p);
 }

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { diferencasFicha, GRUPOS_FICHA, valorTexto, type MudancaFicha } from '@/lib/ficha';
 import { fmtDataHora } from '@/lib/tempo';
 import { ETAPAS, type Arq, type Campos, type FichaVersao, type Pedido } from '@/lib/tipos';
+import { preArteInativa } from '@/lib/acesso-arquivo';
 import { ListaArquivos } from './pedido';
 import { EnviarArquivos, Erro, urlArquivo, useCentral } from './ui';
 
@@ -170,6 +171,7 @@ function FormFicha({
 }
 
 export function FichaLeitura({ f, aoVer }: { f: FichaVersao; aoVer: (a: Arq) => void }) {
+  const { estado } = useCentral();
   return (
     <div>
       {GRUPOS_FICHA.map((g) => (
@@ -185,7 +187,15 @@ export function FichaLeitura({ f, aoVer }: { f: FichaVersao; aoVer: (a: Arq) => 
           </div>
         </div>
       ))}
-      {f.anexos.length > 0 && <ListaArquivos titulo="Anexos da pré-arte" arqs={f.anexos} aoVer={aoVer} />}
+      {f.anexos.length > 0 && (
+        <ListaArquivos
+          titulo="Anexos da pré-arte"
+          arqs={f.anexos}
+          aoVer={aoVer}
+          inativos={new Set(f.anexos.filter((a) => preArteInativa(estado.pedidos, estado.produtos, a.id)).map((a) => a.id))}
+          motivo="A arte já chegou: a pré-arte fica só para consulta na tela."
+        />
+      )}
       {f.img && (
         <>
           <h4>Imagem 3D</h4>

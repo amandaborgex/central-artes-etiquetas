@@ -27,6 +27,7 @@ const SUP = 'suprimentos@teste.local';
 const LAB = 'laboratorio@teste.local';
 const PCP = 'pcp@teste.local';
 const SOL = 'solicitante@teste.local';
+const COM = 'comercial@teste.local';
 
 async function arquivo(por: string, nome: string, conteudo: string, tipo = 'image/png'): Promise<string> {
   const id = randomUUID();
@@ -87,11 +88,20 @@ describe('roteiro de aceite (seção 15)', () => {
     await expect(S.regPreArte(ctx(REG), { id, decisao: 'aprovar' })).rejects.toThrow('não vale na etapa');
     await S.enviarRegulatorio(ctx(MKT), { id });
     expect((await produto('mascara-omega')).fichas.at(-1)!.pedido).toBe(p.codigo);
+    // Antes da arte chegar, a pré-arte pode ser baixada (mesmo já copiada para a ficha do produto).
+    const { decidirArquivo: decidir, preArteInativa } = await import('@/lib/acesso-arquivo');
+    const metaPre = (await repo.get<ArquivoMeta>('arquivo', pre))!;
+    expect(await decidir(repo, ctx(REG).user, metaPre, true)).toEqual({ ok: true });
 
     // 4. Regulatório aprova; Marketing não envia sem todas as peças; comparações por IA aparecem.
     await expect(S.regPreArte(ctx(MKT), { id, decisao: 'aprovar' })).rejects.toThrow('Só Regulatório');
     await S.regPreArte(ctx(REG), { id, decisao: 'aprovar' });
     await S.anexarPeca(ctx(MKT), { id, peca: 'rotulo', arquivo: await arquivo(MKT, 'rotulo-v1.png', 'r1') });
+    // A arte chegou: a pré-arte fica inativa para baixar, mas continua visível na tela.
+    expect(await decidir(repo, ctx(REG).user, metaPre, true)).toMatchObject({ ok: false, status: 403 });
+    expect(await decidir(repo, ctx(REG).user, metaPre, false)).toEqual({ ok: true });
+    expect(preArteInativa(await repo.list<Pedido>('pedido'), await repo.list<Produto>('produto'), pre)).toBe(true);
+    expect((await pedido(id)).historico.some((h) => h.acao === 'Pré-arte inativa para baixar: a arte chegou')).toBe(true);
     await expect(S.enviarSauana(ctx(MKT), { id })).rejects.toThrow('Etiqueta');
     await S.anexarPeca(ctx(MKT), { id, peca: 'etiqueta', arquivo: await arquivo(MKT, 'etq-v1.png', 'e1') });
     await S.enviarSauana(ctx(MKT), { id });
@@ -243,7 +253,7 @@ describe('roteiro de aceite (seção 15)', () => {
     });
     expect(exp.prioridade).not.toBe('baixa');
     // Data obrigatória e não pode estar no passado.
-    await expect(criar('')).rejects.toThrow('data em que deseja');
+    await expect(criar('')).rejects.toThrow('data limite');
     await expect(criar('2026-12-01')).rejects.toThrow('passado');
 
     // "Alteração da arte" segue a mesma regra: pedir "alta" com data folgada dá baixa.
@@ -251,7 +261,7 @@ describe('roteiro de aceite (seção 15)', () => {
     const alt = await S.alteracaoArte(ctx(REG), { key: 'gel', descricao: 'Trocar cor', prioridade: 'alta', dataDesejada: '2028-06-01', pecas: ['arte'] });
     expect(alt.prioridade).toBe('baixa');
     expect((await pedido(alt.id)).dataDesejada).toBe('2028-06-01');
-    await expect(S.alteracaoArte(ctx(REG), { key: 'gel', descricao: 'x', pecas: ['arte'] })).rejects.toThrow('data em que deseja');
+    await expect(S.alteracaoArte(ctx(REG), { key: 'gel', descricao: 'x', pecas: ['arte'] })).rejects.toThrow('data limite');
   });
 });
 
@@ -272,9 +282,12 @@ describe('documentos do produto (dossiê, MSDS, CLV)', () => {
     await S.anexarDocProduto(ctx(REG), { key, tipo: 'dossie', arquivo: d1 });
     const d2 = await arquivo(REG, 'dossie-v2.pdf', 'd2', 'application/pdf');
     expect(await S.anexarDocProduto(ctx(REG), { key, tipo: 'dossie', arquivo: d2 })).toMatchObject({ n: 2 });
-    await S.anexarDocProduto(ctx(LAB), { key, tipo: 'msds', arquivo: await arquivo(LAB, 'msds.pdf', 'm1', 'application/pdf'), validade: '2028-01-31' });
+    await expect(S.anexarDocProduto(ctx(LAB), { key, tipo: 'msds', arquivo: d1 })).rejects.toThrow('Só o Regulatório');
+    await expect(S.anexarDocProduto(ctx(PMO), { key, tipo: 'msds', arquivo: d1 })).rejects.toThrow('Só o Regulatório');
+    await expect(S.anexarDocProduto(ctx(COM), { key, tipo: 'msds', arquivo: d1 })).rejects.toThrow('Só o Regulatório');
+    await S.anexarDocProduto(ctx(REG), { key, tipo: 'msds', arquivo: await arquivo(REG, 'msds.pdf', 'm1', 'application/pdf'), validade: '2028-01-31' });
     const clvBr = await arquivo(REG, 'clv-br.pdf', 'c1', 'application/pdf');
-    await S.anexarDocProduto(ctx(PMO), { key, tipo: 'clv', arquivo: clvBr, paises: ['Brasil'], validade: '2027-06-30' });
+    await S.anexarDocProduto(ctx(REG), { key, tipo: 'clv', arquivo: clvBr, paises: ['Brasil'], validade: '2027-06-30' });
     await S.anexarDocProduto(ctx(REG), { key, tipo: 'clv', arquivo: await arquivo(REG, 'clv-pl.pdf', 'c2', 'application/pdf'), paises: ['Polônia'] });
     // O dossiê não leva país, mesmo se a tela mandar.
     const prod = await produto(key);
@@ -288,14 +301,55 @@ describe('documentos do produto (dossiê, MSDS, CLV)', () => {
     ]);
     expect(docs.find((d) => d.tipo === 'msds')!.validade).toBe('2028-01-31');
 
-    // Setores veem; quem não tem setor não vê a lista nem o arquivo.
+    // Só Regulatório e Comercial veem; os outros setores e o solicitante não veem a lista nem o arquivo.
     const { decidirArquivo } = await import('@/lib/acesso-arquivo');
-    expect((await S.estado(repo, ctx(PCP).user, agora)).produtos.find((p) => p.key === key)!.documentos).toHaveLength(5);
+    expect((await S.estado(repo, ctx(COM).user, agora)).produtos.find((p) => p.key === key)!.documentos).toHaveLength(5);
+    expect((await S.estado(repo, ctx(REG).user, agora)).produtos.find((p) => p.key === key)!.documentos).toHaveLength(5);
+    for (const quem of [PCP, MKT, PMO, LAB, SUP]) expect((await S.estado(repo, ctx(quem).user, agora)).produtos.find((p) => p.key === key)!.documentos).toEqual([]);
+    for (const quem of [PCP, MKT, PMO]) expect(await decidirArquivo(repo, ctx(quem).user, await meta(d2), false)).toMatchObject({ ok: false, status: 404 });
     expect((await S.estado(repo, ctx(SOL).user, agora)).produtos.find((p) => p.key === key)!.documentos).toEqual([]);
     expect(await decidirArquivo(repo, ctx(SOL).user, await meta(d2), false)).toMatchObject({ ok: false, status: 404 });
-    expect(await decidirArquivo(repo, ctx(MKT).user, await meta(d2), true)).toEqual({ ok: true });
+    expect(await decidirArquivo(repo, ctx(COM).user, await meta(d2), true)).toEqual({ ok: true });
     // Versão substituída: só consulta.
-    expect(await decidirArquivo(repo, ctx(MKT).user, await meta(d1), false)).toEqual({ ok: true });
-    expect(await decidirArquivo(repo, ctx(MKT).user, await meta(d1), true)).toMatchObject({ ok: false, status: 403 });
+    expect(await decidirArquivo(repo, ctx(COM).user, await meta(d1), false)).toEqual({ ok: true });
+    expect(await decidirArquivo(repo, ctx(COM).user, await meta(d1), true)).toMatchObject({ ok: false, status: 403 });
+  });
+});
+
+describe('aviso automático de validade', () => {
+  it('avisa uma vez aos 60 dias e outra ao vencer, na Central e por e-mail', async () => {
+    await S.carregarArteAntiga(ctx(PMO), { produto: 'Gel Fixador', peca: 'arte', paises: [], arquivo: await arquivo(PMO, 'g.png', 'g') });
+    const key = 'gel-fixador';
+    // Validade daqui a 90 dias: sem aviso ainda. Sem validade: nunca avisa.
+    await S.anexarDocProduto(ctx(REG), { key, tipo: 'clv', arquivo: await arquivo(REG, 'clv.pdf', 'c', 'application/pdf'), paises: ['Brasil'], validade: '2027-03-08' });
+    await S.anexarDocProduto(ctx(REG), { key, tipo: 'dossie', arquivo: await arquivo(REG, 'd.pdf', 'd', 'application/pdf') });
+    const sis = () => ({ ...ctx(PMO), user: S.USUARIO_SISTEMA });
+    expect(await S.verificarValidades(sis())).toBe(0);
+
+    // 40 dias depois: faltam ~50 dias → 1 aviso, e só 1 mesmo conferindo de novo.
+    agora += 40 * 86_400_000;
+    expect(await S.verificarValidades(sis())).toBe(1);
+    expect(await S.verificarValidades(sis())).toBe(0);
+    let avisos = await repo.list<Aviso>('aviso');
+    const doc = avisos.filter((a) => a.titulo.startsWith('Documento'));
+    expect(doc.map((a) => a.titulo)).toEqual(['Documento vence em breve: Gel Fixador']);
+    expect(doc[0]!.texto).toContain('CLV (certificado de livre venda) para Brasil v1 vence em 08/03/27');
+    expect(doc[0]!.setores).toEqual(['regulatorio', 'comercial']);
+    expect(correio.enviados.at(-1)!.para).toEqual([COM, REG].sort());
+    // Quem não vê os documentos não recebe o aviso.
+    expect((await S.estado(repo, ctx(MKT).user, agora)).avisos.some((a) => a.titulo.startsWith('Documento'))).toBe(false);
+
+    // Depois do vencimento: aviso de vencido, uma vez.
+    agora = br('2027-03-09T08:00:00');
+    expect(await S.verificarValidades(sis())).toBe(1);
+    expect(await S.verificarValidades(sis())).toBe(0);
+    avisos = await repo.list<Aviso>('aviso');
+    expect(avisos.filter((a) => a.titulo === 'Documento vencido: Gel Fixador')).toHaveLength(1);
+
+    // Documento que já chega vencido avisa na hora, só como vencido. Versão nova encerra os avisos da antiga.
+    await S.anexarDocProduto(ctx(REG), { key, tipo: 'msds', arquivo: await arquivo(REG, 'm.pdf', 'm', 'application/pdf'), validade: '2027-01-01' });
+    expect((await repo.list<Aviso>('aviso')).filter((a) => a.texto.includes('MSDS'))).toHaveLength(1);
+    await S.anexarDocProduto(ctx(REG), { key, tipo: 'clv', arquivo: await arquivo(REG, 'clv2.pdf', 'c2', 'application/pdf'), paises: ['Brasil'], validade: '2029-01-01' });
+    expect(await S.verificarValidades(sis())).toBe(0);
   });
 });

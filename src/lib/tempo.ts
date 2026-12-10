@@ -245,3 +245,10 @@ export function fmtDataCampo(s: string | null | undefined): string {
   const ms = dataCampoParaMs(s);
   return ms === null ? s : fmtData(ms);
 }
+
+/** Último instante (23:59:59,999 em Brasília) da data AAAA-MM-DD, para validades. */
+export function fimDoDiaCampo(s: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return null;
+  return instante({ y: Number(m[1]), m: Number(m[2]) - 1, d: Number(m[3]) }, 24) - 1;
+}

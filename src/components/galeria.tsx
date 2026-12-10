@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { preArteInativa } from '@/lib/acesso-arquivo';
+import { capaDoProduto } from '@/lib/capa';
 import { fmtData, fmtDataHora } from '@/lib/tempo';
 import { prioridadePorData } from '@/lib/prazos';
 import { dataCampoParaMs } from '@/lib/tempo';
@@ -15,14 +17,7 @@ type Filtro = 'todas' | Peca | 'pais';
 const SEM_PAIS = 'Sem país informado';
 
 const vigentes = (p: Produto) => p.versoes.filter((v) => v.status !== 'substituida');
-function capaDe(p: Produto, tipo?: Peca): Versao | undefined {
-  const l = vigentes(p).filter((v) => !tipo || v.tipo === tipo);
-  for (const t of PECAS_LISTA) {
-    const v = [...l].reverse().find((x) => x.tipo === t && x.status === 'ativa') ?? [...l].reverse().find((x) => x.tipo === t);
-    if (v) return v;
-  }
-  return undefined;
-}
+const capaDe = capaDoProduto;
 export function ultimoRevisor(v: Versao): string {
   if (v.status === 'inativa' && v.revisao) return `${v.revisao.nome} (revisão)`;
   return v.revisor?.nome ?? '—';
@@ -398,7 +393,8 @@ export function TelaProduto({ chave, aoFechar }: { chave: string; aoFechar: () =
         <h3>Anexos do produto</h3>
         <ul className="lista-simples">
           {anexos.map((x, i) => {
-            const bloqueado = x.v !== undefined && x.v.status !== 'ativa';
+            const preInativa = !x.v && preArteInativa(estado.pedidos, estado.produtos, x.a.id);
+            const bloqueado = preInativa || (x.v !== undefined && x.v.status !== 'ativa');
             return (
               <li key={i} className="linha entre">
                 <span>
@@ -409,7 +405,7 @@ export function TelaProduto({ chave, aoFechar }: { chave: string; aoFechar: () =
                     Ver na tela
                   </button>
                   {bloqueado ? (
-                    <span className="ajuda">{x.v!.status === 'inativa' ? 'Inativa para baixar' : 'Só consulta'}</span>
+                    <span className="ajuda">{preInativa || x.v!.status === 'inativa' ? 'Inativa para baixar' : 'Só consulta'}</span>
                   ) : (
                     <a className="btn btn-peq" href={urlArquivo(x.a, true)}>
                       Baixar
@@ -589,8 +585,8 @@ function AlteracaoArte({ prod, aoFechar, aoCriar }: { prod: Produto; aoFechar: (
         </div>
       </fieldset>
       <div className="campo">
-        <label htmlFor="alt-data">Quando deseja o processo todo concluído? (obrigatório)</label>
-        <small id="alt-data-ajuda">A prioridade é definida automaticamente por esta data.</small>
+        <label htmlFor="alt-data">Data limite para todo o processo (obrigatória)</label>
+        <small id="alt-data-ajuda">Até quando tudo precisa estar pronto, da criação das peças à liberação final. A prioridade é calculada a partir desta data.</small>
         <input id="alt-data" type="date" value={dataDesejada} onChange={(e) => setDataDesejada(e.target.value)} aria-describedby="alt-data-ajuda" />
         {noPassado && <div className="erro-campo">A data não pode estar no passado.</div>}
       </div>
@@ -606,7 +602,7 @@ function AlteracaoArte({ prod, aoFechar, aoCriar }: { prod: Produto; aoFechar: (
           </>
         ) : (
           <span className="ajuda" style={{ display: 'inline' }}>
-            {pecas.length ? 'informe a data desejada para calcular.' : 'escolha as peças e a data desejada para calcular.'}
+            {pecas.length ? 'informe a data limite para calcular.' : 'escolha as peças e a data limite para calcular.'}
           </span>
         )}
       </p>

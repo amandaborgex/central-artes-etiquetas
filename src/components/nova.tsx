@@ -51,8 +51,8 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
     if (podeExportar && exportacao === null) return setErro('Responda se é para exportação.');
     if (ehExportacao && !paises.length) return setErro('Para exportação, informe o país.');
     if (ehExportacao && !embarque) return setErro('Para exportação, informe a data de embarque.');
-    if (!dataDesejada) return setErro('Informe a data em que deseja o processo todo concluído.');
-    if (desejadaNoPassado) return setErro('A data desejada de conclusão não pode estar no passado.');
+    if (!dataDesejada) return setErro('Informe a data limite para todo o processo.');
+    if (desejadaNoPassado) return setErro('A data limite não pode estar no passado.');
     setEnviando(true);
     try {
       const r = await acao<{ id: string; codigo: string; prioridade: Prioridade }>('criarPedido', {
@@ -138,8 +138,8 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
       </div>
 
       <div className="campo" style={{ maxWidth: 360 }}>
-        <label htmlFor="n-desejada">Quando deseja o processo todo concluído? (obrigatório)</label>
-        <small id="n-desejada-ajuda">A prioridade é definida automaticamente por esta data.</small>
+        <label htmlFor="n-desejada">Data limite para todo o processo (obrigatória)</label>
+        <small id="n-desejada-ajuda">Até quando tudo precisa estar pronto, da pré-arte à liberação final. A prioridade é calculada a partir desta data.</small>
         <input id="n-desejada" type="date" value={dataDesejada} onChange={(e) => setDataDesejada(e.target.value)} aria-describedby="n-desejada-ajuda" />
         {desejadaNoPassado && <div className="erro-campo">A data não pode estar no passado.</div>}
       </div>
@@ -156,7 +156,7 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
                   ? 'A data dá folga: segue os prazos normais.'
                   : `Com prioridade ${prio === 'media' ? 'média' : 'alta'} o processo termina a tempo; com uma prioridade menor, não.`
                 : 'A data está fora do lead time: a solicitação abre como alta.'}
-              {embarqueMs !== null && desejadaMs !== null && embarqueMs < desejadaMs && ' O embarque vem antes da data desejada e foi usado como limite.'}
+              {embarqueMs !== null && desejadaMs !== null && embarqueMs < desejadaMs && ' O embarque vem antes da data limite e foi usado no lugar dela.'}
             </div>
             <div className="ajuda">
               Previsão por prioridade:{' '}
@@ -165,7 +165,7 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
           </>
         ) : (
           <span className="ajuda" style={{ display: 'inline' }}>
-            informe a data desejada para calcular.
+            informe a data limite para calcular.
           </span>
         )}
       </div>

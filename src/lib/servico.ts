@@ -5,7 +5,7 @@ import type { Correio, RegistroEmail, ResultadoEnvio } from './correio';
 import { AVISO_IA, type Comparador } from './ia';
 import { encadear, prazoDaEtapa, previsaoPedido, prazosIniciais, prioridadePorData } from './prazos';
 import type { ArquivoMeta, Repo } from './repo';
-import { aplicarPrazo, dataCampoParaMs, diaDe, fmtData, type Prazo } from './tempo';
+import { aplicarPrazo, dataCampoParaMs, diaDe, fmtData, fmtDataCampo, fimDoDiaCampo, type Prazo } from './tempo';
 import {
   chavePaises,
   chaveProduto,
@@ -39,8 +39,12 @@ import {
   DOCS_LISTA,
   DOCS_PRODUTO,
   SETORES_DOCS,
+  SETORES_VEEM_DOCS,
+  podeVerDocs,
   type DocProduto,
   type TipoDoc,
+  DIAS_AVISO_VALIDADE,
+  type FaseValidade,
 } from './tipos';
 
 export class ErroRegra extends Error {
@@ -200,7 +204,7 @@ async function novoAviso(ctx: Ctx, a: Omit<Aviso, 'id' | 'em' | 'por' | 'nome' |
   await ctx.repo.put('aviso', aviso.id, aviso);
 }
 
-const TODOS_OS_SETORES: Setor[] = ['marketing', 'regulatorio', 'suprimentos', 'laboratorio', 'pmo', 'pcp'];
+const TODOS_OS_SETORES: Setor[] = ['marketing', 'regulatorio', 'suprimentos', 'laboratorio', 'pmo', 'pcp', 'comercial'];
 
 // ---------- comandos ----------
 
@@ -227,8 +231,8 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
   }
   const dataDesejada = texto(e.dataDesejada, 10);
   const alvoDesejado = dataCampoParaMs(dataDesejada);
-  exigir(alvoDesejado !== null, 'Informe a data em que deseja o processo todo concluído.');
-  exigir(alvoDesejado >= ctx.agora, 'A data desejada de conclusão não pode estar no passado.');
+  exigir(alvoDesejado !== null, 'Informe a data limite para todo o processo.');
+  exigir(alvoDesejado >= ctx.agora, 'A data limite não pode estar no passado.');
   const descricao = texto(e.descricao);
   const anexos = (await resolverArquivos(ctx, e.anexos)).map(arq);
 
@@ -298,7 +302,7 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
   hist(
     p,
     ctx,
-    `${PRIORIDADES[prioridade]}, definida pela data desejada (${fmtData(alvoDesejado)})`,
+    `${PRIORIDADES[prioridade]}, definida pela data limite (${fmtData(alvoDesejado)})`,
     [
       embarqueMs !== null && embarqueMs < alvoDesejado ? `O embarque (${fmtData(embarqueMs)}) vem antes e foi usado como limite.` : '',
       calc.atende ? '' : `Nem a prioridade alta conclui até a data: previsão ${fmtData(calc.previsoes.alta)}.`,
@@ -431,6 +435,9 @@ export async function anexarPeca(ctx: Ctx, e: Record<string, unknown>) {
   exigir(p.pecas.includes(peca), 'Esta peça não faz parte da solicitação.');
   const m = await resolverArquivo(ctx, e.arquivo);
   const v = p.arqHist.filter((h) => h.peca === peca).length + 1;
+  if (p.arqHist.length === 0 && p.fichas.some((f) => f.anexos.length)) {
+    hist(p, ctx, 'Pré-arte inativa para baixar: a arte chegou');
+  }
   p.arquivos[peca] = arq(m);
   p.arqHist.push({ peca, v, arquivo: arq(m), em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome });
   hist(p, ctx, `${PECAS[peca]}: arquivo anexado (versão ${v})`, m.nome);
@@ -703,7 +710,7 @@ export async function carregarArteAntiga(ctx: Ctx, e: Record<string, unknown>) {
 
 /** Dossiê, MSDS ou CLV no produto. O novo do mesmo tipo (e mesmos países) substitui o anterior. */
 export async function anexarDocProduto(ctx: Ctx, e: Record<string, unknown>) {
-  exigirSetor(ctx, SETORES_DOCS, 'Só o Regulatório, o Laboratório de CQ e o PMO anexam documentos do produto.');
+  exigirSetor(ctx, SETORES_DOCS, 'Só o Regulatório anexa documentos do produto.');
   const prod = typeof e.key === 'string' ? await carregarProduto(ctx, e.key) : null;
   exigir(prod, 'Produto não encontrado.', 404);
   const tipo = e.tipo as TipoDoc;
@@ -732,7 +739,74 @@ export async function anexarDocProduto(ctx: Ctx, e: Record<string, unknown>) {
   };
   docs.push(doc);
   await ctx.repo.put('produto', prod.key, prod);
+  // Um documento que já chega vencido ou perto de vencer avisa na hora.
+  await verificarValidades({ ...ctx, user: USUARIO_SISTEMA });
   return { id: doc.id, n };
+}
+
+export const USUARIO_SISTEMA: Usuario = { email: 'sistema', nome: 'Central (aviso automático)', setor: null };
+// O aviso de validade vai a quem vê os documentos (Regulatório e Comercial).
+const SETORES_AVISO_VALIDADE: Setor[] = SETORES_VEEM_DOCS;
+
+/** Fase de validade de um documento agora, ou null se não precisa de aviso. */
+export function faseValidade(d: DocProduto, agora: number): FaseValidade | null {
+  if (d.status !== 'vigente' || !d.validade) return null;
+  const fim = fimDoDiaCampo(d.validade) ?? Infinity;
+  if (fim < agora) return 'vencido';
+  if (fim - agora <= DIAS_AVISO_VALIDADE * 86_400_000) return '60';
+  return null;
+}
+
+/**
+ * Aviso automático de validade (CLV, MSDS ou dossiê com validade): uma vez quando faltam até
+ * 60 dias e outra quando vence. Vai como aviso na Central e por e-mail ao Regulatório,
+ * ao Laboratório de CQ e ao PMO. Devolve quantos avisos criou.
+ */
+export async function verificarValidades(ctx: Ctx): Promise<number> {
+  let criados = 0;
+  const pessoas = await ctx.repo.list<Pessoa>('pessoa');
+  const para = pessoas.filter((x) => x.setor && SETORES_AVISO_VALIDADE.includes(x.setor)).map((x) => x.email).sort();
+  for (const prod of await ctx.repo.list<Produto>('produto')) {
+    let mudou = false;
+    for (const d of prod.documentos ?? []) {
+      const fase = faseValidade(d, ctx.agora);
+      if (!fase || (d.avisosValidade ?? []).includes(fase)) continue;
+      // Quem já está vencido não recebe também o aviso de "vence em breve".
+      d.avisosValidade = fase === 'vencido' ? ['60', 'vencido'] : [...(d.avisosValidade ?? []), '60'];
+      mudou = true;
+      criados++;
+      const nomeDoc = `${DOCS_PRODUTO[d.tipo].nome}${d.paises.length ? ` para ${d.paises.join(', ')}` : ''}`;
+      const quando = fmtDataCampo(d.validade);
+      const titulo = fase === 'vencido' ? `Documento vencido: ${prod.nome}` : `Documento vence em breve: ${prod.nome}`;
+      const textoAviso =
+        fase === 'vencido'
+          ? `${nomeDoc} v${d.n} venceu em ${quando}. Anexe a versão nova na página do produto.`
+          : `${nomeDoc} v${d.n} vence em ${quando}. Providencie a renovação e anexe a versão nova na página do produto.`;
+      await novoAviso(ctx, { titulo, texto: textoAviso, pedidoId: null, produto: prod.key, setores: SETORES_AVISO_VALIDADE });
+      if (para.length) {
+        const assunto = `[Artes] ${titulo}`;
+        const mensagem = ['Olá,', '', textoAviso, '', `Arquivo: ${d.arquivo.nome}`, '', 'Central de artes e etiquetas (aviso automático)'].join('\n');
+        const envio = await ctx.correio.enviar({ para, assunto, texto: mensagem });
+        const registro: RegistroEmail = {
+          id: ctx.novoId(),
+          em: ctx.agora,
+          por: ctx.user.email,
+          nome: ctx.user.nome,
+          pedidoId: null,
+          pedido: null,
+          para,
+          assunto,
+          texto: mensagem,
+          modo: envio.modo,
+          ok: envio.ok,
+          erro: envio.erro ?? null,
+        };
+        await ctx.repo.put('email', registro.id, registro);
+      }
+    }
+    if (mudou) await ctx.repo.put('produto', prod.key, prod);
+  }
+  return criados;
 }
 
 export type RascunhoEmail = { destinatarios: string[]; assunto: string; mensagem: string; envio: ResultadoEnvio | null };
@@ -744,8 +818,8 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
   exigir(motivo, 'Descreva a alteração.');
   const dataDesejada = texto(e.dataDesejada, 10);
   const alvoDesejado = dataCampoParaMs(dataDesejada);
-  exigir(alvoDesejado !== null, 'Informe a data em que deseja o processo todo concluído.');
-  exigir(alvoDesejado >= ctx.agora, 'A data desejada de conclusão não pode estar no passado.');
+  exigir(alvoDesejado !== null, 'Informe a data limite para todo o processo.');
+  exigir(alvoDesejado >= ctx.agora, 'A data limite não pode estar no passado.');
   const tipos = new Set(prod.versoes.filter((v) => v.status !== 'substituida').map((v) => v.tipo));
   const pecas = Array.isArray(e.pecas) ? PECAS_LISTA.filter((x) => (e.pecas as unknown[]).includes(x) && tipos.has(x)) : [];
   exigir(pecas.length > 0, 'Escolha as peças que mudam.');
@@ -819,7 +893,7 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
   hist(
     p,
     ctx,
-    `${PRIORIDADES[prioridade]}, definida pela data desejada (${fmtData(alvoDesejado)})`,
+    `${PRIORIDADES[prioridade]}, definida pela data limite (${fmtData(alvoDesejado)})`,
     calc.atende ? undefined : `Nem a prioridade alta conclui até a data: previsão ${fmtData(calc.previsoes.alta)}.`,
   );
 
@@ -1001,8 +1075,8 @@ export type Estado = {
 /** O que o usuário pode ver, filtrado no servidor. */
 export async function estado(repo: Repo, user: Usuario, agora: number): Promise<Estado> {
   const pedidos = (await repo.list<Pedido>('pedido')).filter((p) => podeVerPedido(user, p));
-  // Documentos do produto (dossiê, MSDS, CLV) só para quem tem setor.
-  const produtos = (await repo.list<Produto>('produto')).map((p) => (user.setor ? { ...p, documentos: p.documentos ?? [] } : { ...p, documentos: [] }));
+  // Documentos do produto (dossiê, MSDS, CLV): só Regulatório e Comercial.
+  const produtos = (await repo.list<Produto>('produto')).map((p) => (podeVerDocs(user.setor) ? { ...p, documentos: p.documentos ?? [] } : { ...p, documentos: [] }));
   const avisos = (await repo.list<Aviso>('aviso'))
     .filter((a) => user.setor && a.setores.includes(user.setor) && !a.dispensadoPor.includes(user.email))
     .sort((a, b) => b.em - a.em);
