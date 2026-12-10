@@ -2,11 +2,13 @@
 
 import { useMemo, useState } from 'react';
 import { fmtData, fmtDataHora } from '@/lib/tempo';
-import { PECAS, PECAS_LISTA, PRIORIDADES, PRIORIDADES_ORDEM, type Arq, type Peca, type Prioridade, type Produto, type Versao } from '@/lib/tipos';
+import { prioridadePorData } from '@/lib/prazos';
+import { dataCampoParaMs } from '@/lib/tempo';
+import { montarPlano, PECAS, PECAS_LISTA, PRIORIDADES, type Arq, type Peca, type Prioridade, type Produto, type Versao } from '@/lib/tipos';
 import type { RascunhoEmail } from '@/lib/servico';
 import { FichaLeitura, VersoesFicha } from './ficha';
 import { baixarPng } from './pdfjs';
-import { Capa, EnviarArquivos, Erro, Modal, SelecaoPaises, urlArquivo, useCentral, VerNaTela, Visualizador } from './ui';
+import { Capa, ChipPrioridade, EnviarArquivos, Erro, Modal, SelecaoPaises, urlArquivo, useCentral, VerNaTela, Visualizador } from './ui';
 
 type Filtro = 'todas' | Peca | 'pais';
 const SEM_PAIS = 'Sem país informado';
@@ -532,25 +534,29 @@ export function TelaProduto({ chave, aoFechar }: { chave: string; aoFechar: () =
 }
 
 function AlteracaoArte({ prod, aoFechar, aoCriar }: { prod: Produto; aoFechar: () => void; aoCriar: (id: string, e: RascunhoEmail | null) => void }) {
-  const { estado, acao, avisar } = useCentral();
+  const { estado, agora, acao, avisar } = useCentral();
   const tipos = PECAS_LISTA.filter((t) => vigentes(prod).some((v) => v.tipo === t));
   const [descricao, setDescricao] = useState('');
-  const [prioridade, setPrioridade] = useState<Prioridade>('media');
+  const [dataDesejada, setDataDesejada] = useState('');
   const [pecas, setPecas] = useState<Peca[]>([]);
   const [anexo, setAnexo] = useState<Arq[]>([]);
   const [erro, setErro] = useState('');
   const peloReg = estado.user.setor === 'regulatorio' || estado.user.setor === 'pmo';
+  // Mesma regra do servidor: a prioridade sai da data desejada.
+  const alvo = dataDesejada ? dataCampoParaMs(dataDesejada) : null;
+  const noPassado = alvo !== null && alvo < agora;
+  const calc = alvo !== null && pecas.length ? prioridadePorData(estado.config, montarPlano(pecas), agora, alvo) : null;
   async function enviar() {
     setErro('');
     try {
-      const r = await acao<{ id: string; codigo: string; email: RascunhoEmail | null }>('alteracaoArte', {
+      const r = await acao<{ id: string; codigo: string; prioridade: Prioridade; email: RascunhoEmail | null }>('alteracaoArte', {
         key: prod.key,
         descricao,
-        prioridade,
+        dataDesejada,
         pecas,
         anexo: anexo[0]?.id ?? null,
       });
-      avisar(`Solicitação ${r.codigo} aberta na pré-arte.`);
+      avisar(`Solicitação ${r.codigo} aberta na pré-arte, com ${PRIORIDADES[r.prioridade].toLowerCase()}.`);
       aoCriar(r.id, r.email);
     } catch (e) {
       setErro((e as Error).message);
@@ -579,16 +585,28 @@ function AlteracaoArte({ prod, aoFechar, aoCriar }: { prod: Produto; aoFechar: (
           ))}
         </div>
       </fieldset>
-      <fieldset>
-        <legend>Prioridade</legend>
-        <div className="opcoes">
-          {PRIORIDADES_ORDEM.map((x) => (
-            <label key={x}>
-              <input type="radio" name="alt-prio" checked={prioridade === x} onChange={() => setPrioridade(x)} /> {PRIORIDADES[x]}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <div className="campo">
+        <label htmlFor="alt-data">Quando deseja o processo todo concluído? (obrigatório)</label>
+        <small id="alt-data-ajuda">A prioridade é definida automaticamente por esta data.</small>
+        <input id="alt-data" type="date" value={dataDesejada} onChange={(e) => setDataDesejada(e.target.value)} aria-describedby="alt-data-ajuda" />
+        {noPassado && <div className="erro-campo">A data não pode estar no passado.</div>}
+      </div>
+      <p aria-live="polite">
+        <strong>Prioridade:</strong>{' '}
+        {calc && !noPassado ? (
+          <>
+            <ChipPrioridade prio={calc.prioridade} />
+            <span className="ajuda">
+              Previsão de conclusão: {fmtData(calc.previsoes[calc.prioridade])}
+              {!calc.atende && '. Nem a prioridade alta termina até a data: a data é arriscada.'}
+            </span>
+          </>
+        ) : (
+          <span className="ajuda" style={{ display: 'inline' }}>
+            {pecas.length ? 'informe a data desejada para calcular.' : 'escolha as peças e a data desejada para calcular.'}
+          </span>
+        )}
+      </p>
       <EnviarArquivos rotulo="Anexo (opcional)" multiplo={false} valor={anexo} aoMudar={setAnexo} />
       <Erro msg={erro} />
       <button className="btn btn-primario" onClick={enviar}>

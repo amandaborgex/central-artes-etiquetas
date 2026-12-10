@@ -25,7 +25,7 @@
 - Regra (servidor, `prioridadePorData` em `src/lib/prazos.ts`): é a prioridade **mais baixa** cuja previsão (soma dos prazos do plano, sem ajustes) termina até a data. Se nem a alta termina, abre como alta e o histórico registra o risco.
 - Exportação: se o embarque vem antes da data desejada, o embarque é o limite.
 - Data no passado é recusada. A prioridade enviada pela tela é ignorada (teste cobre).
-- "Alteração da arte" continua com a prioridade escolhida por quem pede (a confirmar com a PO).
+- "Alteração da arte" segue a mesma regra (decisão da PO, 2026-12-10): pede a data desejada, sem escolha de prioridade.
 
 ## Decisões técnicas (registrar em ADR se o projeto seguir)
 - Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).

@@ -65,9 +65,6 @@ function exigir(cond: unknown, msg: string, status = 400): asserts cond {
 function ehSetor(v: unknown): v is Setor {
   return typeof v === 'string' && v in SETORES;
 }
-function ehPrioridade(v: unknown): v is Prioridade {
-  return typeof v === 'string' && v in PRIORIDADES;
-}
 function arq(m: ArquivoMeta): Arq {
   return { id: m.id, nome: m.nome, tipo: m.tipo, tamanho: m.tamanho };
 }
@@ -699,13 +696,15 @@ export async function carregarArteAntiga(ctx: Ctx, e: Record<string, unknown>) {
 
 export type RascunhoEmail = { destinatarios: string[]; assunto: string; mensagem: string };
 
-export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promise<{ id: string; codigo: string; email: RascunhoEmail | null }> {
+export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promise<{ id: string; codigo: string; prioridade: Prioridade; email: RascunhoEmail | null }> {
   const prod = typeof e.key === 'string' ? await carregarProduto(ctx, e.key) : null;
   exigir(prod, 'Produto não encontrado.', 404);
   const motivo = texto(e.descricao, 3000);
   exigir(motivo, 'Descreva a alteração.');
-  const prioridade = e.prioridade;
-  exigir(ehPrioridade(prioridade), 'Escolha a prioridade.');
+  const dataDesejada = texto(e.dataDesejada, 10);
+  const alvoDesejado = dataCampoParaMs(dataDesejada);
+  exigir(alvoDesejado !== null, 'Informe a data em que deseja o processo todo concluído.');
+  exigir(alvoDesejado >= ctx.agora, 'A data desejada de conclusão não pode estar no passado.');
   const tipos = new Set(prod.versoes.filter((v) => v.status !== 'substituida').map((v) => v.tipo));
   const pecas = Array.isArray(e.pecas) ? PECAS_LISTA.filter((x) => (e.pecas as unknown[]).includes(x) && tipos.has(x)) : [];
   exigir(pecas.length > 0, 'Escolha as peças que mudam.');
@@ -720,6 +719,9 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
 
   const cfg = await lerConfig(ctx.repo);
   const plano = montarPlano(pecas);
+  // Como na nova solicitação, a prioridade sai da data desejada, nunca da escolha.
+  const calc = prioridadePorData(cfg, plano, ctx.agora, alvoDesejado);
+  const prioridade = calc.prioridade;
   const revisaoPeloReg = ctx.user.setor === 'regulatorio' || ctx.user.setor === 'pmo';
   const p: Pedido = {
     id: ctx.novoId(),
@@ -735,7 +737,7 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
     exportacao: false,
     fluxo: 'arte',
     embarque: null,
-    dataDesejada: null,
+    dataDesejada,
     descricao: motivo,
     prioridade,
     anexos,
@@ -770,6 +772,12 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
   };
   entrarEtapa(p, 'prearte', ctx, cfg);
   hist(p, ctx, 'Alteração da arte pedida', motivo);
+  hist(
+    p,
+    ctx,
+    `${PRIORIDADES[prioridade]}, definida pela data desejada (${fmtData(alvoDesejado)})`,
+    calc.atende ? undefined : `Nem a prioridade alta conclui até a data: previsão ${fmtData(calc.previsoes.alta)}.`,
+  );
 
   let email: RascunhoEmail | null = null;
   if (revisaoPeloReg) {
@@ -815,7 +823,7 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
     };
   }
   await salvarPedido(ctx, p);
-  return { id: p.id, codigo: p.codigo, email };
+  return { id: p.id, codigo: p.codigo, prioridade, email };
 }
 
 export async function salvarPrazos(ctx: Ctx, e: Record<string, unknown>) {

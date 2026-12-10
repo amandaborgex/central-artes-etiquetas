@@ -137,7 +137,7 @@ describe('roteiro de aceite (seção 15)', () => {
     await expect(S.voltar(ctx(SUP), { id, para: 'laboratorio', justificativa: 'x' })).rejects.toThrow('anterior');
 
     // 8. Regulatório pede alteração da arte: versão inativa (sem download), avisos e e-mail.
-    const alt = await S.alteracaoArte(ctx(REG), { key: 'mascara-omega', descricao: 'Nova advertência', prioridade: 'media', pecas: ['etiqueta'] });
+    const alt = await S.alteracaoArte(ctx(REG), { key: 'mascara-omega', descricao: 'Nova advertência', dataDesejada: '2027-12-31', pecas: ['etiqueta'] });
     prod = await produto('mascara-omega');
     expect(prod.versoes.find((v) => v.tipo === 'etiqueta' && v.n === 2)).toMatchObject({ status: 'inativa', revisao: { pedido: alt.codigo } });
     const avisos = await repo.list<Aviso>('aviso');
@@ -178,7 +178,7 @@ describe('roteiro de aceite (seção 15)', () => {
     expect(p.plano).not.toContain('laboratorio');
 
     await S.carregarArteAntiga(ctx(PMO), { produto: 'Óleo', peca: 'arte', paises: [], arquivo: await arquivo(PMO, 'a.png', 'x') });
-    await S.alteracaoArte(ctx(REG), { key: 'oleo', descricao: 'Trocar cor', prioridade: 'alta', pecas: ['arte'] });
+    await S.alteracaoArte(ctx(REG), { key: 'oleo', descricao: 'Trocar cor', dataDesejada: '2026-12-20', pecas: ['arte'] });
     const daPcp = (await S.estado(repo, ctx(PCP).user, agora)).avisos;
     expect(daPcp).toHaveLength(1);
     await S.dispensarAviso(ctx(PCP), { id: daPcp[0]!.id });
@@ -230,5 +230,12 @@ describe('roteiro de aceite (seção 15)', () => {
     // Data obrigatória e não pode estar no passado.
     await expect(criar('')).rejects.toThrow('data em que deseja');
     await expect(criar('2026-12-01')).rejects.toThrow('passado');
+
+    // "Alteração da arte" segue a mesma regra: pedir "alta" com data folgada dá baixa.
+    await S.carregarArteAntiga(ctx(PMO), { produto: 'Gel', peca: 'arte', paises: [], arquivo: await arquivo(PMO, 'g.png', 'g') });
+    const alt = await S.alteracaoArte(ctx(REG), { key: 'gel', descricao: 'Trocar cor', prioridade: 'alta', dataDesejada: '2028-06-01', pecas: ['arte'] });
+    expect(alt.prioridade).toBe('baixa');
+    expect((await pedido(alt.id)).dataDesejada).toBe('2028-06-01');
+    await expect(S.alteracaoArte(ctx(REG), { key: 'gel', descricao: 'x', pecas: ['arte'] })).rejects.toThrow('data em que deseja');
   });
 });
