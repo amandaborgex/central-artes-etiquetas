@@ -7,6 +7,8 @@ import { ETAPAS, GRAVIDADES, SETORES, type Gravidade } from '@/lib/tipos';
 import { useCentral } from './ui';
 
 const n1 = (x: number | null) => (x === null ? '—' : x.toFixed(1).replace('.', ','));
+/** Dias úteis com uma casa; abaixo de 1 dia, em horas de expediente. */
+const dias = (x: number | null) => (x === null ? '—' : x < 1 ? `${Math.round(x * 10)} h` : `${n1(x)} d.u.`);
 
 export function Indicadores() {
   const { estado, agora, acao, avisar, abrirPedido } = useCentral();
@@ -80,7 +82,160 @@ export function Indicadores() {
           <span>Revisões de arte já fechada (Regulatório)</span>
           <b>{ind.revisoes}</b>
         </div>
+        <div className="cartao kpi">
+          <span>Voltas para revisão</span>
+          <b>{ind.voltas.total}</b>
+          <small className="ajuda">
+            {(() => {
+              const n = ind.voltas.solicitacoes.filter((s) => s.voltas > 0).length;
+              return `em ${n} ${n === 1 ? 'solicitação' : 'solicitações'} (ajuste, devolução ou NC)`;
+            })()}
+          </small>
+        </div>
+        <div className="cartao kpi">
+          <span>Em andamento agora</span>
+          <b>{ind.parado.reduce((n, l) => n + l.agora, 0)}</b>
+          <small className="ajuda">{ind.parado.reduce((n, l) => n + l.atrasadasAgora, 0)} com o prazo da etapa vencido</small>
+        </div>
       </div>
+
+      <section className="secao">
+        <h3>Atraso por setor</h3>
+        <p className="ajuda">
+          Só as etapas que o setor executa. Tempo em dias úteis (expediente 7h-17h; 1 dia = 10 h), contado até a saída da etapa ou até agora.
+        </p>
+        <div className="tabela-rolagem">
+          <table>
+            <thead>
+              <tr>
+                <th>Setor</th>
+                <th>Etapas</th>
+                <th>Passagens</th>
+                <th>% fora do prazo</th>
+                <th>Tempo médio parado</th>
+                <th>Atraso médio (quando atrasa)</th>
+                <th>Devolveu para revisão</th>
+                <th>Em andamento agora</th>
+                <th>Atrasadas agora</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ind.setores.map((s) => (
+                <tr key={s.setor}>
+                  <th scope="row">{SETORES[s.setor]}</th>
+                  <td>{s.etapas.map((e) => ETAPAS[e].nome).join(', ')}</td>
+                  <td>{s.passagens}</td>
+                  <td>
+                    <div className="linha" style={{ flexWrap: 'nowrap' }}>
+                      <div className="barra" role="img" aria-label={`${n1(s.pct)}%`}>
+                        <div style={{ width: `${s.pct}%` }} />
+                      </div>
+                      {n1(s.pct)}% <span className="ajuda">({s.atrasadas} de {s.avaliadas})</span>
+                    </div>
+                  </td>
+                  <td>{dias(s.paradoMedio)}</td>
+                  <td>{dias(s.atrasoMedio)}</td>
+                  <td>{s.devolveu}</td>
+                  <td>{s.emAndamento}</td>
+                  <td>{s.atrasadasAgora > 0 ? <strong className="texto-atraso">{s.atrasadasAgora}</strong> : 0}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="secao">
+        <h3>Solicitações em cada etapa e tempo parado</h3>
+        <p className="ajuda">"Agora" mostra todas as solicitações em andamento, de qualquer período. As colunas de média e de revisão seguem o filtro acima.</p>
+        <div className="tabela-rolagem">
+          <table>
+            <thead>
+              <tr>
+                <th>Etapa</th>
+                <th>Setor</th>
+                <th>Agora</th>
+                <th>Prazo vencido agora</th>
+                <th>Parado agora (média)</th>
+                <th>Parada há mais tempo</th>
+                <th>Tempo médio na etapa</th>
+                <th>Devolveu para revisão</th>
+                <th>Voltou para cá</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ind.parado.map((l) => (
+                <tr key={l.etapa}>
+                  <th scope="row">{ETAPAS[l.etapa].nome}</th>
+                  <td>{ETAPAS[l.etapa].setor ? SETORES[ETAPAS[l.etapa].setor!] : '—'}</td>
+                  <td>{l.agora}</td>
+                  <td>{l.atrasadasAgora > 0 ? <strong className="texto-atraso">{l.atrasadasAgora}</strong> : 0}</td>
+                  <td>{dias(l.paradoAgoraMedio)}</td>
+                  <td>
+                    {l.maisAntigo ? (
+                      <>
+                        <button className="btn-link" onClick={() => abrirPedido(l.maisAntigo!.pedidoId)}>
+                          {l.maisAntigo.codigo}
+                        </button>{' '}
+                        {l.maisAntigo.produto} · {dias(l.maisAntigo.dias)}
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td>{dias(l.paradoMedio)}</td>
+                  <td>{l.devolveu}</td>
+                  <td>{l.recebeuDeVolta}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="secao">
+        <h3>Voltas para revisão por solicitação</h3>
+        <p className="ajuda">Conta cada vez que a solicitação saiu de uma etapa para uma igual ou anterior: ajuste pedido, devolução ou não conformidade.</p>
+        <div className="tabela-rolagem">
+          <table>
+            <thead>
+              <tr>
+                <th>Solicitação</th>
+                <th>Produto</th>
+                <th>Voltas</th>
+                <th>Ajustes pedidos</th>
+                <th>NCs</th>
+                <th>Caminho das voltas</th>
+                <th>Etapa atual</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ind.voltas.solicitacoes.length === 0 && (
+                <tr>
+                  <td colSpan={7}>Nenhuma solicitação voltou para revisão no filtro.</td>
+                </tr>
+              )}
+              {ind.voltas.solicitacoes.map((s) => (
+                <tr key={s.pedidoId}>
+                  <td>
+                    <button className="btn-link" onClick={() => abrirPedido(s.pedidoId)}>
+                      {s.codigo}
+                    </button>
+                  </td>
+                  <td>{s.produto}</td>
+                  <td>
+                    <strong>{s.voltas}</strong>
+                  </td>
+                  <td>{s.ajustes}</td>
+                  <td>{s.ncs}</td>
+                  <td>{s.detalhe.length ? s.detalhe.map((v) => `${ETAPAS[v.de].nome} → ${ETAPAS[v.para].nome} (${fmtData(v.em)})`).join('; ') : '—'}</td>
+                  <td>{ETAPAS[s.etapaAtual].nome}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <section className="secao">
         <h3>Por etapa</h3>

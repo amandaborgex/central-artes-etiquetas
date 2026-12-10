@@ -36,6 +36,25 @@
   - Se o servidor de e-mail recusar, a janela mostra a falha e mantém os botões "Abrir no meu e-mail" e "Copiar".
   - Biblioteca: nodemailer 10.6.6 (a 7 tinha falhas conhecidas), sem acesso a arquivo nem URL.
 
+## Indicadores de atraso por setor (pedido da PO, 2026-12-10)
+Na aba Indicadores, acima das tabelas que já existiam:
+- **Atraso por setor** (Marketing, Regulatório, Suprimentos, Laboratório):
+  - passagens pelas etapas do setor e % fora do prazo;
+  - tempo médio parado e atraso médio quando atrasa;
+  - quantas vezes devolveu para revisão;
+  - quantas solicitações estão com o setor agora e quantas estão atrasadas.
+- **Solicitações em cada etapa e tempo parado**:
+  - quantas estão em cada etapa agora e quantas com o prazo vencido;
+  - média de tempo parado agora e a que está parada há mais tempo (com link);
+  - tempo médio na etapa;
+  - quantas vezes a etapa devolveu e quantas vezes a solicitação voltou para ela.
+- **Voltas para revisão por solicitação**: número de voltas, ajustes, NCs e o caminho (ex.: "Aprovação da Sauana → Criação das peças").
+- **Regras:**
+  - O tempo conta em horas de expediente (7h-17h, dias úteis; 1 d.u. = 10 h), até a saída da etapa ou até agora (`horasUteisEntre`).
+  - "Volta" é toda passagem de uma etapa para outra igual ou anterior no fluxo (ajuste, devolução ou NC), lida do registro de etapas, então vale também para o histórico antigo.
+  - "Agora" ignora o filtro de período; as médias e as voltas seguem o filtro.
+- Testes: `tests/indicadores.test.ts`.
+
 ## Decisões técnicas (registrar em ADR se o projeto seguir)
 - Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).
 - Fuso fixo UTC-3 (Brasil sem horário de verão). "N dias corridos" vence às 17h do N-ésimo dia.

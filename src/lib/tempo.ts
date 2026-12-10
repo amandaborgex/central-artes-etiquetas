@@ -174,6 +174,23 @@ export function diasUteisEntre(a: number, b: number): number {
   return n * sinal;
 }
 
+/** Horas de expediente (7h-17h em dias úteis) entre dois instantes. 10 h = 1 dia útil. */
+export function horasUteisEntre(a: number, b: number): number {
+  if (b <= a) return 0;
+  let total = 0;
+  let d = diaDe(a);
+  const fim = ordinalDia(diaDe(b));
+  while (ordinalDia(d) <= fim) {
+    if (ehDiaUtil(d)) {
+      const ini = Math.max(a, instante(d, INICIO_EXPEDIENTE));
+      const fe = Math.min(b, instante(d, FIM_EXPEDIENTE));
+      if (fe > ini) total += fe - ini;
+    }
+    d = somarDias(d, 1);
+  }
+  return total / 3600_000;
+}
+
 export function diasCorridosEntre(a: number, b: number): number {
   return ordinalDia(diaDe(b)) - ordinalDia(diaDe(a));
 }
