@@ -545,7 +545,7 @@ function AlteracaoArte({ prod, aoFechar, aoCriar }: { prod: Produto; aoFechar: (
   // Mesma regra do servidor: a prioridade sai da data desejada.
   const alvo = dataDesejada ? dataCampoParaMs(dataDesejada) : null;
   const noPassado = alvo !== null && alvo < agora;
-  const calc = alvo !== null && pecas.length ? prioridadePorData(estado.config, montarPlano(pecas), agora, alvo) : null;
+  const calc = alvo !== null && pecas.length ? prioridadePorData(estado.config, montarPlano(pecas, true), agora, alvo) : null;
   async function enviar() {
     setErro('');
     try {
@@ -556,7 +556,7 @@ function AlteracaoArte({ prod, aoFechar, aoCriar }: { prod: Produto; aoFechar: (
         pecas,
         anexo: anexo[0]?.id ?? null,
       });
-      avisar(`Solicitação ${r.codigo} aberta na pré-arte, com ${PRIORIDADES[r.prioridade].toLowerCase()}.`);
+      avisar(`Solicitação ${r.codigo} aberta na Criação das peças, com ${PRIORIDADES[r.prioridade].toLowerCase()}.`);
       aoCriar(r.id, r.email);
     } catch (e) {
       setErro((e as Error).message);
@@ -564,7 +564,7 @@ function AlteracaoArte({ prod, aoFechar, aoCriar }: { prod: Produto; aoFechar: (
   }
   return (
     <Modal titulo={`Alteração da arte: ${prod.nome}`} aoFechar={aoFechar} estreito>
-      <p className="ajuda">Cria uma solicitação que começa na pré-arte, com a ficha técnica atual do produto e os países das versões alteradas.</p>
+      <p className="ajuda">Cria uma solicitação que começa direto na Criação das peças (Marketing), com a ficha técnica atual do produto e os países das versões alteradas. Não passa pela pré-arte nem pelo Reg. pré-arte.</p>
       {peloReg && (
         <div className="alerta alerta-aviso">
           Pedida pelo {estado.user.setor === 'pmo' ? 'PMO' : 'Regulatório'}: as versões ativas das peças marcadas ficam inativas para baixar, e os setores e o PCP recebem
@@ -624,9 +624,27 @@ function JanelaEmail({ email, aoFechar }: { email: RascunhoEmail; aoFechar: () =
       () => avisar(ok),
       () => avisar('Não foi possível copiar.', 'erro'),
     );
+  const envio = email.envio;
+  const enviado = envio?.ok === true;
   return (
-    <Modal titulo="Avisar os envolvidos por e-mail" aoFechar={aoFechar} estreito>
-      <p className="ajuda">Os avisos já aparecem na Central. Este e-mail leva a notícia para fora dela, inclusive ao PCP.</p>
+    <Modal titulo={enviado ? 'E-mail enviado aos envolvidos' : 'Avisar os envolvidos por e-mail'} aoFechar={aoFechar} estreito>
+      {enviado && envio?.modo === 'smtp' && (
+        <div className="alerta alerta-ok" role="status">
+          <strong>Enviado automaticamente</strong> para {email.destinatarios.length} pessoas, inclusive o PCP. Não é preciso fazer mais nada.
+        </div>
+      )}
+      {enviado && envio?.modo === 'teste' && (
+        <div className="alerta alerta-aviso" role="status">
+          <strong>Modo de teste:</strong> o e-mail foi registrado e enviado automaticamente na simulação, mas não saiu de verdade, porque o servidor de e-mail
+          ainda não foi configurado. O PMO vê os registros na aba Equipe.
+        </div>
+      )}
+      {envio && !envio.ok && (
+        <div className="alerta alerta-erro" role="alert">
+          <strong>O envio automático falhou.</strong> {envio.erro}
+        </div>
+      )}
+      {!envio && <p className="ajuda">Os avisos já aparecem na Central. Este e-mail leva a notícia para fora dela, inclusive ao PCP.</p>}
       <div className="campo">
         <span style={{ fontWeight: 600 }}>Para</span>
         <div className="pre">{email.destinatarios.join(', ') || 'Ninguém cadastrado nos setores.'}</div>
@@ -639,17 +657,23 @@ function JanelaEmail({ email, aoFechar }: { email: RascunhoEmail; aoFechar: () =
         <span style={{ fontWeight: 600 }}>Mensagem</span>
         <div className="pre">{email.mensagem}</div>
       </div>
-      <div className="linha">
-        <a className="btn btn-primario" href={mailto}>
-          Abrir no meu e-mail
-        </a>
-        <button className="btn" onClick={() => copiar(email.destinatarios.join(', '), 'E-mails copiados.')}>
-          Copiar e-mails
+      {enviado ? (
+        <button className="btn btn-primario" onClick={aoFechar}>
+          Fechar
         </button>
-        <button className="btn" onClick={() => copiar(`${email.assunto}\n\n${email.mensagem}`, 'Mensagem copiada.')}>
-          Copiar mensagem
-        </button>
-      </div>
+      ) : (
+        <div className="linha">
+          <a className="btn btn-primario" href={mailto}>
+            Abrir no meu e-mail
+          </a>
+          <button className="btn" onClick={() => copiar(email.destinatarios.join(', '), 'E-mails copiados.')}>
+            Copiar e-mails
+          </button>
+          <button className="btn" onClick={() => copiar(`${email.assunto}\n\n${email.mensagem}`, 'Mensagem copiada.')}>
+            Copiar mensagem
+          </button>
+        </div>
+      )}
     </Modal>
   );
 }

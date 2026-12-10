@@ -28,6 +28,14 @@
 - Data no passado é recusada. A prioridade enviada pela tela é ignorada (teste cobre).
 - "Alteração da arte" segue a mesma regra (decisão da PO, 2026-12-10): pede a data desejada, sem escolha de prioridade.
 
+## Alteração da arte (pedidos da PO, 2026-12-10)
+- **Começa direto na Criação das peças** (Marketing): plano `criacao → sauana → reg_final → suprimentos (→ laboratorio se houver etiqueta)`. Pré-arte e Reg. pré-arte ficam fora; a ficha técnica atual do produto já entra como v1 do pedido (`montarPlano(pecas, true)`).
+- **E-mail aos envolvidos enviado pelo sistema**, sem clique, quando o Regulatório ou o PMO pede a alteração (inativa as versões).
+  - Com SMTP configurado (`.env.local`, ver README) sai de verdade; sem ele, fica em **modo de teste**: registra e não sai.
+  - Todo envio fica registrado (coleção `email`), e o PMO vê a lista em Equipe → "E-mails enviados pelo sistema".
+  - Se o servidor de e-mail recusar, a janela mostra a falha e mantém os botões "Abrir no meu e-mail" e "Copiar".
+  - Biblioteca: nodemailer 10.6.6 (a 7 tinha falhas conhecidas), sem acesso a arquivo nem URL.
+
 ## Decisões técnicas (registrar em ADR se o projeto seguir)
 - Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).
 - Fuso fixo UTC-3 (Brasil sem horário de verão). "N dias corridos" vence às 17h do N-ésimo dia.
@@ -39,7 +47,7 @@
 ## A confirmar com a PO
 - Data de corte do prazo em dias corridos (17h, como nos dias úteis?).
 - Se solicitantes podem pedir "Alteração da arte" (hoje: qualquer pessoa; só Regulatório/PMO inativam).
-- Login corporativo, banco definitivo, envio de e-mail por Gmail/Outlook e chave do modelo de IA.
+- Login corporativo, banco definitivo, conta de e-mail que envia (SMTP do Outlook/Office 365 da Ybera, a pedir à TI) e chave do modelo de IA.
 
 ## Próximos passos
 1. PO avaliar o protótipo com o roteiro da seção 15.

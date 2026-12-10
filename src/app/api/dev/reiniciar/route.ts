@@ -11,7 +11,7 @@ export async function POST() {
   if (user?.setor !== 'pmo') return erro('Só o PMO reinicia o modo de teste.', 403);
   const repo = await getRepo();
   await emFila(async () => {
-    for (const col of ['pedido', 'produto', 'aviso', 'pessoa', 'arquivo'] as Colecao[]) {
+    for (const col of ['pedido', 'produto', 'aviso', 'pessoa', 'arquivo', 'email'] as Colecao[]) {
       for (const x of await repo.list<{ id?: string; key?: string; email?: string }>(col)) {
         const id = x.id ?? x.key ?? x.email;
         if (id) await repo.del(col, id);

@@ -1,6 +1,7 @@
 // Regras do processo MKT-FLX-001-01. Toda ação passa por aqui, no servidor, com o usuário
 // resolvido pelo cadastro: as permissões valem aqui, não só na tela.
 import { limparCampos } from './ficha';
+import type { Correio, RegistroEmail, ResultadoEnvio } from './correio';
 import { AVISO_IA, type Comparador } from './ia';
 import { encadear, prazoDaEtapa, previsaoPedido, prazosIniciais, prioridadePorData } from './prazos';
 import type { ArquivoMeta, Repo } from './repo';
@@ -51,6 +52,7 @@ export type Ctx = {
   user: Usuario;
   agora: number;
   ia: Comparador;
+  correio: Correio;
   novoId: () => string;
 };
 
@@ -694,7 +696,7 @@ export async function carregarArteAntiga(ctx: Ctx, e: Record<string, unknown>) {
   return { key: prod.key, n };
 }
 
-export type RascunhoEmail = { destinatarios: string[]; assunto: string; mensagem: string };
+export type RascunhoEmail = { destinatarios: string[]; assunto: string; mensagem: string; envio: ResultadoEnvio | null };
 
 export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promise<{ id: string; codigo: string; prioridade: Prioridade; email: RascunhoEmail | null }> {
   const prod = typeof e.key === 'string' ? await carregarProduto(ctx, e.key) : null;
@@ -718,7 +720,8 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
   const volumetria = anteriores[0]?.volumetria ?? (Number.isFinite(volFicha) ? volFicha : 0);
 
   const cfg = await lerConfig(ctx.repo);
-  const plano = montarPlano(pecas);
+  // Alteração começa direto na Criação das peças (sem pré-arte nem Reg. pré-arte).
+  const plano = montarPlano(pecas, true);
   // Como na nova solicitação, a prioridade sai da data desejada, nunca da escolha.
   const calc = prioridadePorData(cfg, plano, ctx.agora, alvoDesejado);
   const prioridade = calc.prioridade;
@@ -745,7 +748,7 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
     criadoPor: ctx.user.email,
     criadoPorNome: ctx.user.nome,
     plano,
-    etapa: 'prearte',
+    etapa: 'criacao',
     etapaDesde: ctx.agora,
     prazoAte: null,
     prazoU: null,
@@ -760,7 +763,9 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
     ncs: [],
     ajustes: 0,
     fichaBase: fichaProd ? { ...fichaProd.campos } : { nome: prod.nome },
-    fichas: [],
+    // A ficha atual do produto já vale para a alteração (e serve à conferência por IA).
+    // O Marketing pode salvar uma versão nova se a alteração mudar a ficha.
+    fichas: fichaProd ? [{ ...fichaProd, v: 1 }] : [],
     arquivos: {},
     arqHist: [],
     comparativos: [],
@@ -770,8 +775,8 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
     previsaoFim: null,
     concluidoEm: null,
   };
-  entrarEtapa(p, 'prearte', ctx, cfg);
-  hist(p, ctx, 'Alteração da arte pedida', motivo);
+  entrarEtapa(p, 'criacao', ctx, cfg);
+  hist(p, ctx, 'Alteração da arte pedida: começa na Criação das peças', motivo);
   hist(
     p,
     ctx,
@@ -820,7 +825,36 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
         '',
         ctx.user.nome,
       ].join('\n'),
+      envio: null,
     };
+    // O sistema envia sozinho; os botões da janela ficam como alternativa se o envio falhar.
+    if (email.destinatarios.length) {
+      email.envio = await ctx.correio.enviar({ para: email.destinatarios, assunto: email.assunto, texto: email.mensagem });
+      const registro: RegistroEmail = {
+        id: ctx.novoId(),
+        em: ctx.agora,
+        por: ctx.user.email,
+        nome: ctx.user.nome,
+        pedidoId: p.id,
+        pedido: p.codigo,
+        para: email.destinatarios,
+        assunto: email.assunto,
+        texto: email.mensagem,
+        modo: email.envio.modo,
+        ok: email.envio.ok,
+        erro: email.envio.erro ?? null,
+      };
+      await ctx.repo.put('email', registro.id, registro);
+      hist(
+        p,
+        ctx,
+        !email.envio.ok
+          ? 'E-mail aos envolvidos: falha no envio automático'
+          : email.envio.modo === 'smtp'
+            ? `E-mail enviado automaticamente a ${email.destinatarios.length} pessoas`
+            : `E-mail aos envolvidos registrado (modo de teste, não saiu) para ${email.destinatarios.length} pessoas`,
+      );
+    }
   }
   await salvarPedido(ctx, p);
   return { id: p.id, codigo: p.codigo, prioridade, email };
@@ -920,6 +954,8 @@ export type Estado = {
   config: ConfigPrazos;
   pessoas: Pessoa[];
   avisoIA: string;
+  /** Só para o PMO: os e-mails que o sistema enviou ou registrou. */
+  emails: RegistroEmail[];
 };
 
 /** O que o usuário pode ver, filtrado no servidor. */
@@ -931,5 +967,6 @@ export async function estado(repo: Repo, user: Usuario, agora: number): Promise<
     .sort((a, b) => b.em - a.em);
   const config = await lerConfig(repo);
   const pessoas = user.setor === 'pmo' ? (await repo.list<Pessoa>('pessoa')).sort((a, b) => a.nome.localeCompare(b.nome)) : [];
-  return { user, agora, pedidos, produtos, avisos, config, pessoas, avisoIA: AVISO_IA };
+  const emails = user.setor === 'pmo' ? (await repo.list<RegistroEmail>('email')).sort((a, b) => b.em - a.em).slice(0, 100) : [];
+  return { user, agora, pedidos, produtos, avisos, config, pessoas, emails, avisoIA: AVISO_IA };
 }

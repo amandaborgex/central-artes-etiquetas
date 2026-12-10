@@ -11,10 +11,13 @@
     "test": "vitest run",
     "postinstall": "node -e \"require('fs').copyFileSync('node_modules/pdfjs-dist/build/pdf.worker.min.mjs','public/pdf.worker.min.mjs')\""
   },
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
     "@electric-sql/pglite": "0.6.0",
     "next": "16.4.6",
+    "nodemailer": "10.6.6",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.4.299",
     "react": "19.3.1",
@@ -23,6 +26,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.3",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "19.3.2",
     "@types/react-dom": "19.3.0",
     "typescript": "5.9.3",

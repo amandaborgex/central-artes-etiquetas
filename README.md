@@ -24,6 +24,20 @@ Abra http://localhost:3200 e escolha uma pessoa de teste (uma por setor). Os dad
 & "$env:LOCALAPPDATA\Programs\nodejs\npm.cmd" test
 ```
 
+### E-mail automático
+
+Sem configuração, o sistema fica em modo de teste: registra os e-mails (o PMO vê em Equipe) e não envia. Para enviar de verdade, crie `.env.local` na pasta do projeto (fora do git, nunca no repositório) e reinicie o servidor:
+
+```
+SMTP_HOST=smtp.office365.com
+SMTP_PORT=587
+SMTP_USER=conta-que-envia@ybera.com
+SMTP_PASS=senha-da-conta
+SMTP_FROM=Central de artes <conta-que-envia@ybera.com>
+```
+
+No Gmail use `smtp.gmail.com` e uma senha de app.
+
 ## Estrutura
 
 - `src/lib/`: regras puras e testadas (calendário de dias úteis, prazos e lead time, ficha técnica, fluxo e permissões em `servico.ts`, indicadores, IA).

@@ -58,9 +58,15 @@ export const ETAPAS_COM_PRAZO: Exclude<EtapaId, 'concluido'>[] = [
   'laboratorio',
 ];
 
-/** O Laboratório só entra quando o pedido tem etiqueta. */
-export function montarPlano(pecas: Peca[]): EtapaId[] {
-  const plano: EtapaId[] = ['prearte', 'reg_prearte', 'criacao', 'sauana', 'reg_final', 'suprimentos'];
+/**
+ * O Laboratório só entra quando o pedido tem etiqueta.
+ * Alteração de arte existente começa direto na Criação das peças: a ficha técnica e a arte
+ * do produto já existem, então pré-arte e Reg. pré-arte ficam fora (decisão da PO, 2026-12-10).
+ */
+export function montarPlano(pecas: Peca[], alteracao = false): EtapaId[] {
+  const plano: EtapaId[] = alteracao
+    ? ['criacao', 'sauana', 'reg_final', 'suprimentos']
+    : ['prearte', 'reg_prearte', 'criacao', 'sauana', 'reg_final', 'suprimentos'];
   if (pecas.includes('etiqueta')) plano.push('laboratorio');
   plano.push('concluido');
   return plano;

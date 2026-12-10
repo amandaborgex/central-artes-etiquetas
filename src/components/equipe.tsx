@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { fmtDataHora } from '@/lib/tempo';
 import { nomeSetor, SETORES, SETORES_LISTA, type Setor } from '@/lib/tipos';
 import { Erro, useCentral } from './ui';
 
@@ -107,6 +108,38 @@ export function Equipe() {
           </tbody>
         </table>
       </div>
+
+      <section className="secao" style={{ marginTop: 24 }}>
+        <h3>E-mails enviados pelo sistema</h3>
+        <p className="ajuda">
+          {estado.emails.some((e) => e.modo === 'smtp')
+            ? 'Envio automático ligado ao servidor de e-mail.'
+            : 'Modo de teste: o servidor de e-mail não está configurado, então os e-mails são registrados aqui e não saem de verdade.'}
+        </p>
+        {estado.emails.length === 0 ? (
+          <p className="ajuda">Nenhum e-mail ainda.</p>
+        ) : (
+          <ul className="lista-simples">
+            {estado.emails.map((e) => (
+              <li key={e.id}>
+                <div className="linha entre">
+                  <strong>{e.assunto}</strong>
+                  <span className={`chip ${!e.ok ? 'chip-alta' : e.modo === 'smtp' ? 'chip-baixa' : 'chip-media'}`}>
+                    {!e.ok ? 'Falhou' : e.modo === 'smtp' ? 'Enviado' : 'Teste (não saiu)'}
+                  </span>
+                </div>
+                <div className="quando">
+                  {fmtDataHora(e.em)} · por {e.nome} · para {e.para.length} pessoas: {e.para.join(', ')}
+                </div>
+                <details>
+                  <summary>Ver mensagem</summary>
+                  <div className="pre">{e.texto}</div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </>
   );
 }

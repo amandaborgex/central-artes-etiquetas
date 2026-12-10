@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { CorreioTeste } from '@/lib/correio';
 import { ComparadorSimulado } from '@/lib/ia';
 import { calcular } from '@/lib/indicadores';
 import { leadTime } from '@/lib/prazos';
@@ -12,10 +13,11 @@ const br = (s: string) => Date.parse(`${s}-03:00`);
 let repo: RepoMemoria;
 let agora: number;
 const ia = new ComparadorSimulado();
+let correio: CorreioTeste;
 
 function ctx(email: string): S.Ctx {
   const user = PESSOAS_TESTE.find((p) => p.email === email)!;
-  return { repo, user, agora, ia, novoId: randomUUID };
+  return { repo, user, agora, ia, correio, novoId: randomUUID };
 }
 const PMO = 'pmo@teste.local';
 const MKT = 'marketing@teste.local';
@@ -37,6 +39,7 @@ const produto = (k: string) => repo.get<Produto>('produto', k) as Promise<Produt
 
 beforeEach(async () => {
   repo = new RepoMemoria();
+  correio = new CorreioTeste();
   agora = br('2026-12-08T09:00:00');
   for (const p of PESSOAS_TESTE) await repo.put<Pessoa>('pessoa', p.email, p);
 });
@@ -143,8 +146,20 @@ describe('roteiro de aceite (seção 15)', () => {
     const avisos = await repo.list<Aviso>('aviso');
     expect(avisos.find((a) => a.setores.includes('pcp') && a.texto.includes('Confira ordens de produção'))).toBeTruthy();
     expect(alt.email?.destinatarios).toContain(PCP);
+    // O sistema envia sozinho e registra o envio.
+    expect(correio.enviados).toHaveLength(1);
+    expect(correio.enviados[0]).toMatchObject({ assunto: alt.email!.assunto });
+    expect(correio.enviados[0]!.para).toContain(PCP);
+    expect(alt.email?.envio).toEqual({ modo: 'teste', ok: true });
+    const registros = await repo.list<{ pedido: string; ok: boolean }>('email');
+    expect(registros).toEqual([expect.objectContaining({ pedido: alt.codigo, ok: true })]);
+    expect((await S.estado(repo, ctx(PMO).user, agora)).emails).toHaveLength(1);
+    expect((await S.estado(repo, ctx(REG).user, agora)).emails).toHaveLength(0);
     const pa = await pedido(alt.id);
-    expect(pa.etapa).toBe('prearte');
+    expect(pa.etapa).toBe('criacao');
+    expect(pa.plano).toEqual(['criacao', 'sauana', 'reg_final', 'suprimentos', 'laboratorio', 'concluido']);
+    expect(pa.fichas).toHaveLength(1); // a ficha atual do produto já vem no pedido
+    await expect(S.voltar(ctx(MKT), { id: alt.id, para: 'prearte', justificativa: 'x' })).rejects.toThrow('anterior');
     expect(pa.paises).toEqual(['Lituânia', 'Polônia']);
     expect(pa.fichaBase).toMatchObject({ marca: 'Ybera' });
     const { decidirArquivo } = await import('@/lib/acesso-arquivo');

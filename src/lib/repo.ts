@@ -1,5 +1,5 @@
 // Coleções de documentos JSON. No servidor ficam no PGlite (PostgreSQL embutido); nos testes, em memória.
-export type Colecao = 'pedido' | 'produto' | 'aviso' | 'pessoa' | 'config' | 'arquivo';
+export type Colecao = 'pedido' | 'produto' | 'aviso' | 'pessoa' | 'config' | 'arquivo' | 'email';
 
 export interface Repo {
   get<T>(col: Colecao, id: string): Promise<T | null>;
