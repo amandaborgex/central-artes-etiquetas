@@ -1,3 +1,4 @@
+import type { PreArte } from './prearte';
 import type { Prazo } from './tempo';
 
 export type Setor = 'marketing' | 'regulatorio' | 'suprimentos' | 'laboratorio' | 'pmo' | 'pcp' | 'comercial';
@@ -180,6 +181,8 @@ export type Pedido = {
   ajustes: number;
   fichaBase: Campos | null;
   fichas: FichaVersao[];
+  /** Pré-arte: a parte de cada setor, com versões. Ausente em solicitações antigas. */
+  preArte?: PreArte;
   arquivos: Partial<Record<Peca, Arq>>;
   arqHist: ArqHist[];
   comparativos: Comparativo[];

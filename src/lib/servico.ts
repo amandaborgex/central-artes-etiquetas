@@ -2,6 +2,7 @@
 // resolvido pelo cadastro: as permissões valem aqui, não só na tela.
 import { limparCampos } from './ficha';
 import type { Correio, RegistroEmail, ResultadoEnvio } from './correio';
+import { faltandoNaParte, limparParte, preArteEditavel, secaoDoSetor, SETORES_PREARTE, situacaoPreArte } from './prearte';
 import { AVISO_IA, type Comparador } from './ia';
 import { encadear, prazoDaEtapa, previsaoPedido, prazosIniciais, prioridadePorData } from './prazos';
 import type { ArquivoMeta, Repo } from './repo';
@@ -299,6 +300,14 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
   };
   entrarEtapa(p, 'prearte', ctx, cfg);
   hist(p, ctx, 'Solicitação aberta', descricao || undefined);
+  // Cada setor da pré-arte é avisado para preencher a sua parte.
+  await novoAviso(ctx, {
+    titulo: `Pré-arte para preencher: ${p.produto}`,
+    texto: `Solicitação ${p.codigo}. Preencha a parte do seu setor na pré-arte para a arte não precisar de ajustes.`,
+    pedidoId: p.id,
+    produto: null,
+    setores: SETORES_PREARTE,
+  });
   hist(
     p,
     ctx,
@@ -394,10 +403,41 @@ export async function enviarRegulatorio(ctx: Ctx, e: Record<string, unknown>) {
     hist(p, ctx, `Pré-arte anexada na ficha (versão ${p.fichas.length})`, preArte.map((a) => a.nome).join(', '));
   }
   exigir(p.fichas.length > 0, 'Salve a ficha técnica antes de enviar ao Regulatório.');
+  const incompletas = situacaoPreArte(p).filter((s) => !s.completa);
+  exigir(incompletas.length === 0, `Falta a pré-arte de: ${incompletas.map((s) => s.secao.titulo).join(', ')}.`);
   const cfg = await lerConfig(ctx.repo);
   hist(p, ctx, 'Pré-arte enviada ao Regulatório', texto(e.obs, 2000) || undefined);
   entrarEtapa(p, 'reg_prearte', ctx, cfg);
   await salvarPedido(ctx, p);
+}
+
+/** Cada setor salva a sua parte da pré-arte (nova versão), antes de a arte chegar. */
+export async function salvarPreArte(ctx: Ctx, e: Record<string, unknown>) {
+  const p = await carregarPedido(ctx, e.id);
+  const secao = secaoDoSetor(ctx.user.setor);
+  exigir(secao, 'Só Comercial, Marketing, Laboratório de CQ, Regulatório e Suprimentos preenchem a pré-arte.');
+  exigir(preArteEditavel(p), 'A pré-arte só pode ser preenchida nas etapas de pré-arte, antes de a arte chegar.');
+  const campos = limparParte(secao, e.campos);
+  exigir(Object.keys(campos).length > 0, 'Preencha pelo menos um campo.');
+  const pa = (p.preArte ??= {});
+  const versoes = (pa[secao.setor] ??= []);
+  const v = versoes.length + 1;
+  versoes.push({ v, em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, campos });
+  const faltam = faltandoNaParte(secao, campos);
+  hist(p, ctx, `Pré-arte: parte do ${secao.titulo} salva (versão ${v})`, faltam.length ? `Ainda falta: ${faltam.join(', ')}.` : undefined);
+  const situacao = situacaoPreArte(p);
+  if (!faltam.length && situacao.every((s) => s.completa)) {
+    hist(p, ctx, 'Pré-arte completa: todos os setores preencheram a sua parte');
+    await novoAviso(ctx, {
+      titulo: `Pré-arte completa: ${p.produto}`,
+      texto: `Solicitação ${p.codigo}. Todos os setores preencheram a pré-arte. O Marketing já pode enviar ao Regulatório.`,
+      pedidoId: p.id,
+      produto: null,
+      setores: ['marketing'],
+    });
+  }
+  await salvarPedido(ctx, p);
+  return { v, faltam };
 }
 
 function decisao(e: Record<string, unknown>, opcoes: string[]): string {
@@ -435,8 +475,8 @@ export async function anexarPeca(ctx: Ctx, e: Record<string, unknown>) {
   exigir(p.pecas.includes(peca), 'Esta peça não faz parte da solicitação.');
   const m = await resolverArquivo(ctx, e.arquivo);
   const v = p.arqHist.filter((h) => h.peca === peca).length + 1;
-  if (p.arqHist.length === 0 && p.fichas.some((f) => f.anexos.length)) {
-    hist(p, ctx, 'Pré-arte inativa para baixar: a arte chegou');
+  if (p.arqHist.length === 0 && (p.preArte || p.fichas.some((f) => f.anexos.length))) {
+    hist(p, ctx, 'Pré-arte inativa para baixar: a arte chegou', 'A pré-arte fica travada e só para consulta.');
   }
   p.arquivos[peca] = arq(m);
   p.arqHist.push({ peca, v, arquivo: arq(m), em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome });
@@ -1035,6 +1075,7 @@ export const COMANDOS = {
   assumir,
   voltar,
   salvarFicha,
+  salvarPreArte,
   enviarRegulatorio,
   regPreArte,
   anexarPeca,

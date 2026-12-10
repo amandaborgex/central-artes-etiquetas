@@ -51,6 +51,7 @@ export type EntradaPdf = {
   codigo: string | null;
   ficha: FichaVersao | null;
   anexos: { rotulo: string; arq: Arq }[];
+  preArte?: { titulo: string; quem: string; linhas: [string, string][] }[];
   agora: number;
 };
 
@@ -122,6 +123,32 @@ export async function gerarPdfFicha(e: EntradaPdf): Promise<Uint8Array> {
         page.drawImage(img, { x: M, y, width: img.width * esc, height: img.height * esc });
         y -= 10;
       }
+    }
+  }
+
+
+  // Pré-arte: a parte de cada setor.
+  if (e.preArte?.length) {
+    espaco(40);
+    y -= 6;
+    page.drawText(limpo('PRÉ-ARTE (CADA SETOR PREENCHE A SUA PARTE)'), { x: M, y, size: 11, font: bold });
+    y -= 18;
+    for (const s of e.preArte) {
+      espaco(30);
+      page.drawRectangle({ x: M, y: y - 4, width: largura, height: 16, color: rgb(0.11, 0.17, 0.33) });
+      page.drawText(limpo(`${s.titulo.toUpperCase()}  ·  ${s.quem}`), { x: M + 6, y, size: 9, font: bold, color: rgb(1, 1, 1) });
+      y -= 20;
+      for (const [rotulo, valor] of s.linhas) {
+        const linhas = quebrar(valor || '-', reg, 9, largura - 150);
+        espaco(linhas.length * 12 + 4);
+        page.drawText(limpo(rotulo), { x: M + 4, y, size: 9, font: bold });
+        for (const l of linhas) {
+          page.drawText(l, { x: M + 150, y, size: 9, font: reg });
+          y -= 12;
+        }
+        y -= 2;
+      }
+      y -= 6;
     }
   }
 

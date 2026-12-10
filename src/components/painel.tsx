@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { dataCampoParaMs, fmtDataCampo } from '@/lib/tempo';
 import { ETAPAS, ETAPAS_COM_PRAZO, PECAS, PRIORIDADES, PRIORIDADES_ORDEM, type Pedido, type Prioridade } from '@/lib/tipos';
+import { preArteEditavel, preArtePendenteDoSetor, SECOES_PREARTE, situacaoPreArte } from '@/lib/prearte';
 import { atrasado, ChipPrioridade, Prazo, semResposta, Trilha, useCentral } from './ui';
 
 type Modo = 'geral' | 'fila' | 'minhas';
@@ -16,7 +17,9 @@ function ordenar(a: Pedido, b: Pedido): number {
 }
 
 export function CartaoPedido({ p }: { p: Pedido }) {
-  const { agora, abrirPedido } = useCentral();
+  const { agora, abrirPedido, estado } = useCentral();
+  const minhaPendente = preArtePendenteDoSetor(p, estado.user.setor);
+  const paCompletas = preArteEditavel(p) ? situacaoPreArte(p).filter((s) => s.completa).length : null;
   const atr = atrasado(p, agora);
   const sem = semResposta(p, agora);
   const comentarios = p.comentarios.length;
@@ -29,6 +32,8 @@ export function CartaoPedido({ p }: { p: Pedido }) {
       </div>
       <div className="chips">
         <ChipPrioridade prio={p.prioridade} />
+        {minhaPendente && <span className="chip chip-alerta">Pré-arte: falta a sua parte</span>}
+        {paCompletas !== null && <span className="chip">Pré-arte {paCompletas}/{SECOES_PREARTE.length}</span>}
         {p.exportacao && <span className="chip">Exportação{p.embarque ? ` · embarque ${fmtDataCampo(p.embarque)}` : ''}</span>}
         {p.revisaoReg && <span className="chip chip-reg">Revisão do Regulatório</span>}
         {sem && <span className="chip chip-alerta">Sem resposta</span>}
@@ -58,7 +63,8 @@ export function Painel() {
 
   const base = useMemo(() => {
     let l = modo === 'minhas' ? estado.pedidos.filter((p) => p.criadoPor === u.email) : andamento;
-    if (modo === 'fila') l = l.filter((p) => ETAPAS[p.etapa].setor === u.setor);
+    // Fila do setor: as etapas do setor e as pré-artes em que a parte dele ainda falta.
+    if (modo === 'fila') l = l.filter((p) => ETAPAS[p.etapa].setor === u.setor || preArtePendenteDoSetor(p, u.setor));
     return l;
   }, [modo, estado.pedidos, andamento, u]);
 

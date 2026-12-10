@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { descreverPrazo, fmtData, fmtDataCampo, fmtDataHora } from '@/lib/tempo';
 import { ETAPAS, GRAVIDADES, nomeSetor, PECAS, type Arq, type EtapaId, type Gravidade, type Pedido, type Peca } from '@/lib/tipos';
 import { FichaTecnica } from './ficha';
+import { PreArtePedido } from './prearte';
 import { ChipPrioridade, EnviarArquivos, Erro, Modal, Prazo, semResposta, Trilha, urlArquivo, useCentral, VerNaTela } from './ui';
 
 export function DetalhePedido({ id, aoFechar }: { id: string; aoFechar: () => void }) {
@@ -116,6 +117,8 @@ export function DetalhePedido({ id, aoFechar }: { id: string; aoFechar: () => vo
       </section>
 
       <AcoesEtapa p={p} ehDono={ehDono} />
+
+      <PreArtePedido p={p} />
 
       <FichaTecnica p={p} aoVer={setVer} />
 
@@ -258,8 +261,8 @@ function AcoesEtapa({ p, ehDono }: { p: Pedido; ehDono: boolean }) {
 
       {p.etapa === 'prearte' && (
         <>
-          <p className="ajuda">Preencha e salve a ficha técnica (abaixo). A pré-arte pode ir na ficha ou ser anexada aqui ao enviar.</p>
-          <EnviarArquivos rotulo="Anexar pré-arte ao enviar (opcional)" valor={preArte} aoMudar={setPreArte} />
+          <p className="ajuda">Antes de enviar: todas as partes da pré-arte completas (cada setor preenche a sua) e a ficha técnica salva. Referências visuais podem ir junto.</p>
+          <EnviarArquivos rotulo="Anexar referências ao enviar (opcional)" valor={preArte} aoMudar={setPreArte} />
           <Texto id="obs-pre" rotulo="Observação (opcional)" valor={texto} aoMudar={setTexto} />
           <button
             className="btn btn-primario"

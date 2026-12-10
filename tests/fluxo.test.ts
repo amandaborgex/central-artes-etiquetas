@@ -8,6 +8,7 @@ import { RepoMemoria, type ArquivoMeta } from '@/lib/repo';
 import * as S from '@/lib/servico';
 import type { Aviso, Pedido, Pessoa, Produto } from '@/lib/tipos';
 import { PESSOAS_TESTE } from '@/server/seed';
+import { SECOES_PREARTE } from '@/lib/prearte';
 
 const br = (s: string) => Date.parse(`${s}-03:00`);
 let repo: RepoMemoria;
@@ -37,6 +38,15 @@ async function arquivo(por: string, nome: string, conteudo: string, tipo = 'imag
 }
 const pedido = (id: string) => repo.get<Pedido>('pedido', id) as Promise<Pedido>;
 const produto = (k: string) => repo.get<Produto>('produto', k) as Promise<Produto>;
+const QUEM_PREENCHE: Record<string, string> = { comercial: COM, marketing: MKT, laboratorio: LAB, regulatorio: REG, suprimentos: SUP };
+/** Cada setor preenche os obrigatórios da sua parte da pré-arte. */
+async function preencherPreArte(id: string) {
+  for (const s of SECOES_PREARTE) {
+    const campos: Record<string, string | string[]> = {};
+    for (const c of s.campos.filter((x) => x.obrigatorio)) campos[c.k] = c.tipo === 'multi' ? [c.opcoes![0]!] : c.tipo === 'simnao' ? 'sim' : `${c.rotulo} ok`;
+    await S.salvarPreArte(ctx(QUEM_PREENCHE[s.setor]!), { id, campos });
+  }
+}
 
 beforeEach(async () => {
   repo = new RepoMemoria();
@@ -86,6 +96,19 @@ describe('roteiro de aceite (seção 15)', () => {
     expect(p.fichas[0]!.campos).not.toHaveProperty('campoInventado');
     await expect(S.salvarFicha(ctx(REG), { id, campos: { nome: 'Outro' } })).rejects.toThrow('Só o Marketing altera a ficha técnica');
     await expect(S.regPreArte(ctx(REG), { id, decisao: 'aprovar' })).rejects.toThrow('não vale na etapa');
+    // Pré-arte: cada setor preenche a sua parte; o envio ao Regulatório exige todas completas.
+    expect((await repo.list<Aviso>('aviso')).some((a) => a.titulo === 'Pré-arte para preencher: Máscara Ômega' && a.setores.includes('comercial'))).toBe(true);
+    await expect(S.enviarRegulatorio(ctx(MKT), { id })).rejects.toThrow('Falta a pré-arte de: Comercial, Marketing, Laboratório de CQ, Regulatório, Suprimentos');
+    await expect(S.salvarPreArte(ctx(PCP), { id, campos: { publico: 'x' } })).rejects.toThrow('Só Comercial');
+    await expect(S.salvarPreArte(ctx(SOL), { id, campos: { publico: 'x' } })).rejects.toThrow('Só Comercial');
+    // Campo de outro setor é ignorado: o Comercial não grava o INCI do Laboratório.
+    const parcial = await S.salvarPreArte(ctx(COM), { id, campos: { publico: 'Profissionais', inci: 'Aqua' } });
+    expect(parcial.faltam).toEqual(['Canal de venda', 'Idiomas da embalagem']);
+    expect((await pedido(id)).preArte!.comercial![0]!.campos).toEqual({ publico: 'Profissionais' });
+    await preencherPreArte(id);
+    p = await pedido(id);
+    expect(p.preArte!.comercial).toHaveLength(2); // versões guardadas
+    expect(p.historico.some((h) => h.acao === 'Pré-arte completa: todos os setores preencheram a sua parte')).toBe(true);
     await S.enviarRegulatorio(ctx(MKT), { id });
     expect((await produto('mascara-omega')).fichas.at(-1)!.pedido).toBe(p.codigo);
     // Antes da arte chegar, a pré-arte pode ser baixada (mesmo já copiada para a ficha do produto).
@@ -97,6 +120,8 @@ describe('roteiro de aceite (seção 15)', () => {
     await expect(S.regPreArte(ctx(MKT), { id, decisao: 'aprovar' })).rejects.toThrow('Só Regulatório');
     await S.regPreArte(ctx(REG), { id, decisao: 'aprovar' });
     await S.anexarPeca(ctx(MKT), { id, peca: 'rotulo', arquivo: await arquivo(MKT, 'rotulo-v1.png', 'r1') });
+    // A arte chegou: a pré-arte fica travada.
+    await expect(S.salvarPreArte(ctx(COM), { id, campos: { publico: 'Outro' } })).rejects.toThrow('antes de a arte chegar');
     // A arte chegou: a pré-arte fica inativa para baixar, mas continua visível na tela.
     expect(await decidir(repo, ctx(REG).user, metaPre, true)).toMatchObject({ ok: false, status: 403 });
     expect(await decidir(repo, ctx(REG).user, metaPre, false)).toEqual({ ok: true });
@@ -214,6 +239,7 @@ describe('roteiro de aceite (seção 15)', () => {
   it('suprimentos "não precisa de compra" conclui; o indicador AS conta etapas atrasadas', async () => {
     const { id } = await S.criarPedido(ctx(SOL), { produto: 'Creme', volumetria: 200, pecas: ['arte'], dataDesejada: '2026-12-20' });
     await S.salvarFicha(ctx(MKT), { id, campos: { nome: 'Creme' } });
+    await preencherPreArte(id);
     agora = br('2026-12-21T09:00:00'); // muito depois do prazo de 2 dias úteis
     await S.enviarRegulatorio(ctx(MKT), { id });
     await S.regPreArte(ctx(REG), { id, decisao: 'aprovar' });

@@ -75,6 +75,20 @@ Na aba Indicadores, acima das tabelas que já existiam:
   - A validade vale até o fim do dia informado.
 - Comando `anexarDocProduto`; campo `documentos` no produto (opcional, para os produtos já gravados).
 
+## Pré-arte como formulário por setor (decisão da PO, 2026-12-10)
+- A pré-arte deixou de ser imagem: hoje ela é uma planilha Excel em que cada setor põe o que é de sua responsabilidade. Na Central virou um **formulário, como a ficha técnica, com uma parte por setor**. Objetivo da PO: a arte sair certa e sem vários ajustes.
+- **Partes:** Comercial, Marketing, Laboratório de CQ, Regulatório e Suprimentos (`src/lib/prearte.ts`).
+  - Campos e obrigatórios montados sem a planilha, todos `[a confirmar com a planilha Excel usada hoje]`.
+- **Regras:**
+  - Cada setor edita só a sua parte; o servidor ignora campos de outro setor. Cada vez que salva, gera uma nova versão.
+  - Só dá para preencher nas etapas de pré-arte e antes de a arte chegar; depois fica travada, só para consulta.
+  - O Marketing só envia ao Regulatório com **todas as partes completas** (obrigatórios preenchidos) e a ficha técnica salva.
+  - Ao abrir a solicitação, todos os setores da pré-arte recebem o aviso "Pré-arte para preencher". Quando a última parte fica completa, o Marketing recebe "Pré-arte completa".
+  - A **Fila do setor** no Painel inclui as solicitações em que falta a parte do setor (chip "Pré-arte: falta a sua parte" e contador "Pré-arte N/5").
+  - O PDF da ficha traz as partes da pré-arte enquanto a arte não chegou.
+  - Os anexos continuam opcionais como referências.
+- **Pendência da PO:** mandar a planilha Excel usada hoje (pode ser em branco) para ajustar setores, campos e obrigatórios.
+
 ## Pré-arte e foto da galeria (decisões da PO, 2026-12-10)
 - **Pré-arte fica inativa para baixar assim que a arte chega**, isto é, quando o Marketing anexa a primeira peça na Criação das peças.
   - Continua visível na tela ("Ver na tela").
@@ -92,6 +106,7 @@ Na aba Indicadores, acima das tabelas que já existiam:
 - Comparação de versões usa a anterior do pedido; se não houver, a vigente da galeria do mesmo tipo (preferindo o mesmo conjunto de países).
 
 ## A confirmar com a PO
+- Pré-arte: planilha Excel usada hoje, para ajustar as partes de cada setor (campos atuais são provisórios).
 - Data de corte do prazo em dias corridos (17h, como nos dias úteis?).
 - Se solicitantes podem pedir "Alteração da arte" (hoje: qualquer pessoa; só Regulatório/PMO inativam).
 - Login corporativo, banco definitivo, conta de e-mail que envia (SMTP do Outlook/Office 365 da Ybera, a pedir à TI) e chave do modelo de IA.

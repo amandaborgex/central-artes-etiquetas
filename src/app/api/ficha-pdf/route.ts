@@ -1,4 +1,6 @@
-import { preArteInativa } from '@/lib/acesso-arquivo';
+import { arteAnexada, preArteInativa } from '@/lib/acesso-arquivo';
+import { valorTexto } from '@/lib/ficha';
+import { situacaoPreArte } from '@/lib/prearte';
 import { podeVerPedido } from '@/lib/servico';
 import { PECAS, type Pedido, type Produto } from '@/lib/tipos';
 import { getRepo } from '@/server/db';
@@ -26,6 +28,16 @@ export async function GET(req: Request) {
         codigo: p.codigo,
         ficha,
         agora: Date.now(),
+        // A pré-arte (partes dos setores) segue a mesma regra dos anexos: sai do PDF quando a arte chega.
+        preArte: arteAnexada(p)
+          ? []
+          : situacaoPreArte(p)
+              .filter((s) => s.atual)
+              .map((s) => ({
+                titulo: s.secao.titulo,
+                quem: `${s.atual!.nome}, versão ${s.atual!.v}${s.completa ? '' : ' (incompleta)'}`,
+                linhas: s.secao.campos.map((c) => [c.rotulo, valorTexto(c, s.atual!.campos[c.k])] as [string, string]),
+              })),
         anexos: [
           // Pré-arte entra só enquanto a arte não chegou (depois fica inativa para baixar).
           ...(ficha?.anexos ?? []).filter((a) => !preArteInativa(todosPedidos, produtos, a.id)).map((a) => ({ rotulo: 'Anexo da pré-arte', arq: a })),

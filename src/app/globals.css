@@ -168,6 +168,8 @@ tr.clicavel:hover td { background: var(--marinho-50); }
 .secao > h3 { border-bottom: 2px solid var(--marinho-100); padding-bottom: 0.3rem; }
 .dados { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.5rem 1rem; }
 .dados div span { display: block; font-size: 0.78rem; color: var(--texto-2); }
+.dados dt { font-size: 0.78rem; color: var(--texto-2); }
+.dados dd { margin: 0; }
 .lista-simples { list-style: none; padding: 0; margin: 0; }
 .lista-simples li { padding: 0.45rem 0; border-bottom: 1px solid #edf0f5; }
 .quando { font-size: 0.8rem; color: var(--texto-2); }
