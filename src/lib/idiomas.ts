@@ -27,8 +27,8 @@ export type CadastroIdiomas = { linhas: RequisitoPais[]; mudancas: MudancaIdioma
 /** O que a solicitação guarda no momento em que é aberta (o cadastro pode mudar depois). */
 export type IdiomaPedido = { pais: string; idiomas: string[]; obs: string };
 
-/** Quem mantém o cadastro. Todos consultam. [a confirmar com a PO] */
-export const SETORES_IDIOMAS: Setor[] = ['regulatorio', 'marketing', 'pmo'];
+/** Quem mantém o cadastro: só o PMO (decisão da PO, 2026-12-14). Todos consultam. */
+export const SETORES_IDIOMAS: Setor[] = ['pmo'];
 export const podeEditarIdiomas = (setor: Setor | null | undefined) => !!setor && SETORES_IDIOMAS.includes(setor);
 
 export const IDIOMAS_SUGERIDOS = ['Português', 'Espanhol', 'Inglês', 'Francês', 'Holandês', 'Alemão', 'Italiano', 'Lituano', 'Polonês', 'Esloveno', 'Árabe'];
@@ -45,7 +45,9 @@ export function idiomasIniciais(): CadastroIdiomas {
     { ...base, pais: 'Lituânia', idiomas: ['Lituano'], obs: '' },
     { ...base, pais: 'Polônia', idiomas: ['Inglês'], obs: '' },
     { ...base, pais: 'Eslovênia', idiomas: ['Inglês'], obs: '' },
-    { ...base, pais: 'Estados Unidos', idiomas: [], obs: 'Na planilha está "??": a confirmar.' },
+    // Versão Europa: produtos com código EU saem numa etiqueta só, em três idiomas (decisão da PO, 2026-12-14).
+    { ...base, pais: 'Europa (versão EU)', idiomas: ['Francês', 'Inglês', 'Holandês'], obs: 'Produtos com código EU: uma etiqueta para a Europa.' },
+    { ...base, pais: 'Estados Unidos', idiomas: [], obs: 'Ainda não definido.' },
   ];
   return { linhas: ordenar(linhas), mudancas: [] };
 }

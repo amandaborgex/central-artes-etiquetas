@@ -1064,7 +1064,7 @@ export async function salvarPrazos(ctx: Ctx, e: Record<string, unknown>) {
 
 /** Cadastro de idiomas por país: inclui, altera ou retira um país. Cada mudança fica registrada. */
 export async function salvarIdioma(ctx: Ctx, e: Record<string, unknown>) {
-  exigir(podeEditarIdiomas(ctx.user.setor), 'Só Regulatório, Marketing e PMO editam os idiomas por país.', 403);
+  exigir(podeEditarIdiomas(ctx.user.setor), 'Só o PMO edita os idiomas por país.', 403);
   const pais = texto(e.pais, 60);
   exigir(pais, 'Informe o país.');
   exigir(pais !== 'Outro', 'Escreva o nome do país.');

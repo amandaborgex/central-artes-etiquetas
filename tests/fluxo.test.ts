@@ -381,7 +381,7 @@ describe('aviso automático de validade', () => {
 });
 
 describe('idiomas da etiqueta por país', () => {
-  it('a solicitação guarda os idiomas do cadastro; Regulatório, Marketing e PMO mantêm o cadastro', async () => {
+  it('a solicitação guarda os idiomas do cadastro; só o PMO mantém o cadastro', async () => {
     // Carga inicial a partir da planilha de exportação.
     const cad0 = await S.lerIdiomas(repo);
     expect(cad0.linhas.find((x) => x.pais === 'França')?.idiomas).toEqual(['Francês']);
@@ -393,20 +393,22 @@ describe('idiomas da etiqueta por país', () => {
     let p = await pedido(id);
     expect(p.idiomasEtiqueta).toEqual([
       { pais: 'França', idiomas: ['Francês'], obs: '' },
-      { pais: 'Estados Unidos', idiomas: [], obs: 'Na planilha está "??": a confirmar.' },
+      { pais: 'Estados Unidos', idiomas: [], obs: 'Ainda não definido.' },
     ]);
     expect(p.historico.find((h) => h.acao === 'Idiomas da etiqueta conforme o cadastro')?.obs).toBe('França: Francês. Sem idioma cadastrado: Estados Unidos.');
 
-    // Só Regulatório, Marketing e PMO editam.
-    await expect(S.salvarIdioma(ctx(COM), { pais: 'França', idiomas: ['Inglês'] })).rejects.toThrow('Só Regulatório, Marketing e PMO');
-    await expect(S.salvarIdioma(ctx(SOL), { pais: 'França', idiomas: ['Inglês'] })).rejects.toThrow('Só Regulatório, Marketing e PMO');
-    await expect(S.salvarIdioma(ctx(REG), { pais: 'França', idiomas: [] })).rejects.toThrow('pelo menos um idioma');
+    // Só o PMO edita.
+    await expect(S.salvarIdioma(ctx(COM), { pais: 'França', idiomas: ['Inglês'] })).rejects.toThrow('Só o PMO edita');
+    await expect(S.salvarIdioma(ctx(SOL), { pais: 'França', idiomas: ['Inglês'] })).rejects.toThrow('Só o PMO edita');
+    for (const quem of [REG, MKT]) await expect(S.salvarIdioma(ctx(quem), { pais: 'França', idiomas: ['Inglês'] })).rejects.toThrow('Só o PMO edita');
+    expect(cad0.linhas.find((x) => x.pais === 'Europa (versão EU)')?.idiomas).toEqual(['Francês', 'Inglês', 'Holandês']);
+    await expect(S.salvarIdioma(ctx(PMO), { pais: 'França', idiomas: [] })).rejects.toThrow('pelo menos um idioma');
 
-    await S.salvarIdioma(ctx(REG), { pais: 'frança', idiomas: ['Francês', 'Inglês'], obs: 'Nova exigência' });
-    await S.salvarIdioma(ctx(MKT), { pais: 'Holanda', idiomas: ['Holandês'] });
+    await S.salvarIdioma(ctx(PMO), { pais: 'frança', idiomas: ['Francês', 'Inglês'], obs: 'Nova exigência' });
+    await S.salvarIdioma(ctx(PMO), { pais: 'Holanda', idiomas: ['Holandês'] });
     const cad = await S.lerIdiomas(repo);
     expect(cad.linhas.filter((x) => x.pais === 'França')).toHaveLength(1);
-    expect(cad.linhas.find((x) => x.pais === 'França')).toMatchObject({ idiomas: ['Francês', 'Inglês'], nome: 'Renata Lima' });
+    expect(cad.linhas.find((x) => x.pais === 'França')).toMatchObject({ idiomas: ['Francês', 'Inglês'], nome: 'Paula Moreira' });
     expect(cad.mudancas.map((m) => [m.pais, m.antes?.idiomas ?? null, m.depois?.idiomas ?? null])).toEqual([
       ['França', ['Francês'], ['Francês', 'Inglês']],
       ['Holanda', null, ['Holandês']],

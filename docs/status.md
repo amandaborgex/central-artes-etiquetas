@@ -80,10 +80,11 @@ Na aba Indicadores, acima das tabelas que já existiam:
 - **Carga inicial:**
   - América Latina (Argentina, Bolívia, Chile, Colômbia, Equador, México, Paraguai, Peru, Uruguai) e Espanha: espanhol.
   - França: francês. Lituânia: lituano. Polônia e Eslovênia: inglês.
-  - Estados Unidos: "??" na planilha, fica "A confirmar".
+  - Estados Unidos: ainda não definido (PO, 2026-12-14); fica "A confirmar" até o PMO cadastrar.
+  - **Europa (versão EU)**: francês, inglês e holandês, numa etiqueta só para produtos com código EU (PO, 2026-12-14). Aparece como destino na escolha de países.
   - Eslovênia entrou na lista de países.
 - **Tela "Idiomas por país"** (`src/lib/idiomas.ts`, `src/components/idiomas.tsx`):
-  - Todos consultam. Regulatório, Marketing e PMO cadastram, editam e tiram países `[a confirmar com a PO]`.
+  - Todos consultam. **Só o PMO** cadastra, edita e tira países (PO, 2026-12-14).
   - País novo cadastrado passa a aparecer na escolha de países.
   - Cada mudança fica no histórico (antes → depois, quem e quando), só inclusão.
 - **Na solicitação:**
@@ -91,7 +92,7 @@ Na aba Indicadores, acima das tabelas que já existiam:
   - Na abertura (e na alteração da arte), a solicitação guarda os idiomas que valiam e registra no histórico. Se o cadastro mudar depois, a tela avisa o que vale hoje.
   - País sem idioma cadastrado aparece como "sem idioma cadastrado", com orientação de confirmar com o Regulatório.
   - Na pré-arte, o campo "Idiomas da embalagem" do Comercial já começa preenchido com os idiomas do cadastro.
-- **Pendências da PO:** idioma dos EUA; se a "Versão Europa" (produtos EU em francês, inglês e holandês) deve virar regra; quem mantém o cadastro.
+- **Pendência:** idioma dos EUA, quando a empresa definir (o PMO cadastra).
 
 ## Pré-arte como formulário por setor (decisão da PO, 2026-12-10)
 - A pré-arte deixou de ser imagem: hoje ela é uma planilha Excel em que cada setor põe o que é de sua responsabilidade. Na Central virou um **formulário, como a ficha técnica, com uma parte por setor**. Objetivo da PO: a arte sair certa e sem vários ajustes.

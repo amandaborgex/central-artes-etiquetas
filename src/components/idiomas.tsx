@@ -8,7 +8,7 @@ import { Erro, useCentral } from './ui';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-/** Tela "Idiomas por país": consulta para todos; cadastro para Regulatório, Marketing e PMO. */
+/** Tela "Idiomas por país": consulta para todos; cadastro só pelo PMO. */
 export function IdiomasPorPais() {
   const { estado } = useCentral();
   const cad = estado.idiomas;
@@ -31,7 +31,7 @@ export function IdiomasPorPais() {
       </div>
       <p className="quando">
         Em que idioma a etiqueta ou o rótulo precisa sair para cada país. Quando uma solicitação é aberta para um país, ela já mostra os idiomas daqui para o
-        Marketing. {pode ? 'Você pode editar: Regulatório, Marketing e PMO mantêm este cadastro.' : 'Regulatório, Marketing e PMO mantêm este cadastro.'}
+        Marketing. {pode ? 'Você pode editar: o PMO mantém este cadastro.' : 'O PMO mantém este cadastro: peça a ele para incluir ou mudar um país.'}
       </p>
       {editando && <FormIdioma linha={editando === 'novo' ? null : editando} aoFechar={() => setEditando(null)} />}
       <div className="campo" style={{ maxWidth: 360 }}>
@@ -73,7 +73,7 @@ export function IdiomasPorPais() {
           </tbody>
         </table>
       </div>
-      <p className="ajuda">País que não está aqui sai na solicitação como “sem idioma cadastrado”: confirme com o Regulatório antes de criar a arte.</p>
+      <p className="ajuda">País que não está aqui sai na solicitação como “sem idioma cadastrado”: peça ao PMO para cadastrar antes de criar a arte.</p>
 
       <section className="secao" style={{ marginTop: 20 }}>
         <h3>Histórico de mudanças</h3>
@@ -183,7 +183,7 @@ export function QuadroIdiomas({ itens, titulo = 'Idiomas da etiqueta' }: { itens
           </li>
         ))}
       </ul>
-      {sem.length > 0 && <div className="ajuda">Confirme com o Regulatório o idioma de {sem.map((x) => x.pais).join(', ')} e atualize em “Idiomas por país”.</div>}
+      {sem.length > 0 && <div className="ajuda">Peça ao PMO para cadastrar o idioma de {sem.map((x) => x.pais).join(', ')} em “Idiomas por país”.</div>}
     </div>
   );
 }
@@ -201,7 +201,7 @@ export function IdiomasDoPedido({ p }: { p: Pedido }) {
       {mudou && (
         <div className="alerta alerta-aviso" role="note" style={{ marginTop: 8 }}>
           O cadastro de idiomas mudou depois da abertura. Hoje vale: {hoje.map((h) => `${h.pais}: ${h.idiomas.join(', ') || 'sem idioma cadastrado'}`).join('; ')}. Confirme com o
-          Regulatório qual seguir.
+          PMO qual seguir.
         </div>
       )}
     </>
