@@ -47,8 +47,8 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
     setErro('');
-    if (!produto.trim()) return setErro('Escolha o produto na lista ou cadastre um produto novo ao lado.');
-    if (!noCadastro && !produtoNovo) return setErro('Escolha o produto na lista ou cadastre um produto novo ao lado.');
+    if (!produto.trim()) return setErro('Escolha o produto na lista ou use “Adicionar novo produto”.');
+    if (!noCadastro && !produtoNovo) return setErro('Escolha o produto na lista ou use “Adicionar novo produto”.');
     if (!(Number(volumetria.replace(',', '.')) > 0)) return setErro('Informe a volumetria em ml.');
     if (!pecas.length) return setErro('Escolha pelo menos uma peça.');
     if (podeExportar && exportacao === null) return setErro('Responda se é para exportação.');

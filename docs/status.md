@@ -124,9 +124,9 @@ Na aba Indicadores, acima das tabelas que já existiam:
   - a lista está em `src/lib/produtos-planilha.ts` e entra pela semente (`semearProdutos`), também depois de "Reiniciar teste";
   - um produto que já existe só ganha código e linha;
   - eles não aparecem na Galeria enquanto não tiverem arte.
-- **Na "Nova solicitação",** o produto tem dois campos lado a lado:
-  - **"Produto cadastrado":** busca por nome, código ou linha na lista. A lista junta os produtos cadastrados e os que já têm solicitação. Cada item mostra código, linha, peças na galeria e número de solicitações.
-  - **"Ou cadastre um produto novo":** um nome livre. Ao digitar, aparecem os **parecidos** já cadastrados (palavras em comum, sem acento, ignorando o volume), do mais parecido para o menos. Um clique troca para o produto da lista.
+- **Na "Nova solicitação",** o campo "Produto" é uma busca na lista, com o botão **"+ Adicionar novo produto"** ao lado:
+  - **busca:** por nome, código ou linha. A lista junta os produtos cadastrados e os que já têm solicitação. Cada item mostra código, linha, peças na galeria e número de solicitações;
+  - **"+ Adicionar novo produto":** troca a busca pelo campo "Nome do produto novo", com o botão "Escolher da lista" para voltar. Ao digitar, aparecem os **parecidos** já cadastrados (palavras em comum, sem acento, ignorando o volume), do mais parecido para o menos. Um clique troca para o produto da lista.
 - **No servidor (`criarPedido`):**
   - recusa um nome fora da lista sem `produtoNovo`, com a mensagem "Escolha o produto na lista ou cadastre um produto novo.";
   - um nome que já existe (sem diferença de acento ou maiúsculas) usa sempre o nome cadastrado.
