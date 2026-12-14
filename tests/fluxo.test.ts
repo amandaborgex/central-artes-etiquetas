@@ -474,3 +474,30 @@ describe('produtos da planilha de portfólio', () => {
     expect((await pedido(id)).produto).toBe('GENOMA - MASCARA PRO-GENO 200G UNICA');
   });
 });
+
+describe('volumetria do ERP (simulado)', () => {
+  it('lê a medida do nome e responde pelo código do produto', async () => {
+    const { volumeDoNome } = await import('@/lib/erp');
+    expect(volumeDoNome('GENOMA - SHAMPOO PRO-GENO 500ML UNICA')).toEqual({ volumetria: 500, unidade: 'ml' });
+    expect(volumeDoNome('BOTULINICA - SHAMPOO ANTI AGE 1L BIOTOX')).toEqual({ volumetria: 1000, unidade: 'ml' });
+    expect(volumeDoNome('TERRA COCO - MASCARA TODA DE COCO 1KG UNICA')).toEqual({ volumetria: 1000, unidade: 'g' });
+    expect(volumeDoNome('100Tímetros Condicionador - Anti-queda Fashion Gold 300g')).toEqual({ volumetria: 300, unidade: 'g' });
+    expect(volumeDoNome('KIT FASHION GOLD - DEEP CARE')).toBeNull();
+
+    const { semearProdutos } = await import('@/server/seed');
+    await semearProdutos(repo);
+    expect(await S.consultarErp(ctx(SOL), { produto: 'genoma - shampoo pro-geno 500ml unica' })).toMatchObject({
+      encontrado: true, codigo: '4000100015', volumetria: 500, unidade: 'ml', fonte: 'ERP (simulado)',
+    });
+    expect(await S.consultarErp(ctx(SOL), { produto: 'KIT FASHION GOLD - DEEP CARE' })).toMatchObject({ encontrado: true, volumetria: null });
+    expect(await S.consultarErp(ctx(SOL), { produto: 'Gloss labial 6ml - MIRRA' })).toMatchObject({ encontrado: false, motivo: expect.stringContaining('sem código') });
+    expect(await S.consultarErp(ctx(SOL), { produto: 'Produto que não existe' })).toMatchObject({ encontrado: false, motivo: expect.stringContaining('Produto novo') });
+
+    // Volumetria diferente da do ERP: a solicitação abre, e a diferença fica no histórico.
+    const base = { produto: 'GENOMA - SHAMPOO PRO-GENO 500ML UNICA', pecas: ['etiqueta'], dataDesejada: '2027-06-01' };
+    const igual = await S.criarPedido(ctx(SOL), { ...base, volumetria: 500 });
+    expect((await pedido(igual.id)).historico.some((h) => h.acao === 'Volumetria diferente do ERP')).toBe(false);
+    const dif = await S.criarPedido(ctx(SOL), { ...base, volumetria: 250 });
+    expect((await pedido(dif.id)).historico.find((h) => h.acao === 'Volumetria diferente do ERP')!.obs).toBe('ERP (simulado): 500 ml. Informada: 250.');
+  });
+});

@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { ConsultaErp } from '@/lib/erp';
 import { encadear, prazoDaEtapa, prioridadePorData } from '@/lib/prazos';
 import { dataCampoParaMs, descreverPrazo, diasCorridosEntre, diasUteisEntre, fmtData } from '@/lib/tempo';
 import { ETAPAS, montarPlano, PECAS, PECAS_FORMULARIO, PRIORIDADES, PRIORIDADES_ORDEM, type Arq, type Peca, type Prioridade } from '@/lib/tipos';
@@ -27,6 +28,41 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
   const [enviando, setEnviando] = useState(false);
 
   const noCadastro = useMemo(() => noCatalogo(estado.catalogo, produto), [produto, estado.catalogo]);
+  // Volumetria do ERP (simulado por enquanto): vem preenchida ao escolher o produto da lista.
+  const [erp, setErp] = useState<ConsultaErp | null>(null);
+  const [buscandoErp, setBuscandoErp] = useState(false);
+  const [volDoErp, setVolDoErp] = useState(false);
+  const chaveErp = noCadastro && !produtoNovo ? noCadastro.key : null;
+  useEffect(() => {
+    let vivo = true;
+    setErp(null);
+    if (!chaveErp) {
+      if (volDoErp) {
+        setVolumetria('');
+        setVolDoErp(false);
+      }
+      return;
+    }
+    setBuscandoErp(true);
+    acao<ConsultaErp>('consultarErp', { produto })
+      .then((r) => {
+        if (!vivo) return;
+        setErp(r);
+        if (r.encontrado && r.volumetria !== null && (volumetria === '' || volDoErp)) {
+          setVolumetria(String(r.volumetria).replace('.', ','));
+          setVolDoErp(true);
+        }
+      })
+      .catch(() => vivo && setErp({ encontrado: false, fonte: 'ERP', motivo: 'Não foi possível consultar o ERP agora. Preencha à mão.' }))
+      .finally(() => vivo && setBuscandoErp(false));
+    return () => {
+      vivo = false;
+    };
+    // Só quando o produto escolhido muda.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chaveErp]);
+  const volNum = Number(volumetria.replace(',', '.'));
+  const difereDoErp = erp?.encontrado && erp.volumetria !== null && volumetria !== '' && volNum !== erp.volumetria;
   const podeExportar = pecas.includes('rotulo') || pecas.includes('etiqueta');
   const ehExportacao = podeExportar && exportacao === true;
   const plano = montarPlano(pecas.length ? pecas : ['arte']);
@@ -92,8 +128,44 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
       <CampoProduto valor={produto} aoMudar={setProduto} novo={produtoNovo} aoMudarNovo={setProdutoNovo} />
       <div className="grade-2">
         <div className="campo">
-          <label htmlFor="n-vol">Volumetria em ml (obrigatório)</label>
-          <input id="n-vol" type="text" inputMode="decimal" value={volumetria} onChange={(e) => setVolumetria(e.target.value)} placeholder="Ex.: 250 ou 7,5" />
+          <label htmlFor="n-vol">Volumetria em ml ou g (obrigatório)</label>
+          <input
+            id="n-vol"
+            type="text"
+            inputMode="decimal"
+            value={volumetria}
+            onChange={(e) => {
+              setVolumetria(e.target.value);
+              setVolDoErp(false);
+            }}
+            placeholder={buscandoErp ? 'Buscando no ERP…' : 'Ex.: 250 ou 7,5'}
+            aria-describedby="n-vol-erp"
+          />
+          <div id="n-vol-erp" aria-live="polite">
+            {buscandoErp && <small>Buscando a volumetria no ERP…</small>}
+            {!buscandoErp && erp?.encontrado && erp.volumetria !== null && !difereDoErp && (
+              <small>
+                <span className="chip">{erp.fonte}</span> {String(erp.volumetria).replace('.', ',')} {erp.unidade} · código {erp.codigo}
+              </small>
+            )}
+            {!buscandoErp && difereDoErp && erp?.encontrado && (
+              <div className="alerta alerta-aviso" style={{ marginTop: 6 }}>
+                Diferente do {erp.fonte}: {String(erp.volumetria).replace('.', ',')} {erp.unidade}. Confira antes de enviar; a diferença fica registrada no histórico.{' '}
+                <button
+                  type="button"
+                  className="btn-link"
+                  onClick={() => {
+                    setVolumetria(String(erp.volumetria).replace('.', ','));
+                    setVolDoErp(true);
+                  }}
+                >
+                  Usar a do ERP
+                </button>
+              </div>
+            )}
+            {!buscandoErp && erp?.encontrado && erp.volumetria === null && <small>O {erp.fonte} não tem a volumetria deste produto. Preencha à mão.</small>}
+            {!buscandoErp && erp && !erp.encontrado && <small>{erp.motivo} Preencha à mão.</small>}
+          </div>
         </div>
         <div className="campo">
           <label htmlFor="n-qtd">Quantidade em unidades (opcional)</label>

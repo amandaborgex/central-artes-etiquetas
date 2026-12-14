@@ -133,6 +133,18 @@ Na aba Indicadores, acima das tabelas que já existiam:
 - **Visibilidade:** a lista (`Estado.catalogo`) vai para todos, só com nome, código, linha, peças na galeria e número de solicitações. Não abre as solicitações dos outros.
 - **Código:** `src/lib/produtos.ts`, `src/lib/produtos-planilha.ts` e `src/components/produto-campo.tsx`.
 
+## Volumetria do ERP, simulado (pedido da PO, 2026-12-14)
+- **Objetivo:** no futuro, os dados do produto vêm do ERP. Por enquanto a integração é **simulada**.
+- **Na "Nova solicitação",** ao escolher um produto da lista, o app consulta o ERP pelo código do produto e já preenche a **volumetria**, com a marca "ERP (simulado)".
+  - Se a pessoa muda o valor, aparece "Diferente do ERP", com o botão "Usar a do ERP". A solicitação abre mesmo assim, e o histórico registra "Volumetria diferente do ERP".
+  - Produtos sem código, kits sem medida e produtos novos não são preenchidos; a tela diz o motivo e pede o valor à mão.
+  - O rótulo do campo passou a "Volumetria em ml ou g".
+- **Como funciona a simulação:**
+  - os dados saem da planilha de portfólio;
+  - a medida é lida do nome: 500ML; 1L vira 1000 ml; 250G; 1KG vira 1000 g.
+- **Para ligar o ERP real:** implementar a interface `Erp` (`buscarPorCodigo`) em `src/lib/erp.ts` e passá-la em `ctx.erp` (rota `/api/acao`). Telas e regras não mudam. `[a confirmar: qual ERP, forma de acesso (API ou banco) e quem libera]`
+- **Código:** `src/lib/erp.ts`, `consultarErp` em `src/lib/servico.ts` e `src/components/nova.tsx`.
+
 ## Decisões técnicas (registrar em ADR se o projeto seguir)
 - Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).
 - Fuso fixo UTC-3 (Brasil sem horário de verão). "N dias corridos" vence às 17h do N-ésimo dia.
@@ -142,6 +154,7 @@ Na aba Indicadores, acima das tabelas que já existiam:
 - Comparação de versões usa a anterior do pedido; se não houver, a vigente da galeria do mesmo tipo (preferindo o mesmo conjunto de países).
 
 ## A confirmar com a PO
+- ERP: qual sistema, forma de acesso e quem libera, para trocar o ERP simulado pelo real.
 - Pré-arte: planilha Excel usada hoje, para ajustar as partes de cada setor (campos atuais são provisórios).
 - Data de corte do prazo em dias corridos (17h, como nos dias úteis?).
 - Se solicitantes podem pedir "Alteração da arte" (hoje: qualquer pessoa; só Regulatório/PMO inativam).

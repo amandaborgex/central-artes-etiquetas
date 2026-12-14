@@ -6,6 +6,7 @@ import { idiomasDosPaises, idiomasIniciais, ordenar as ordenarIdiomas, paisesDis
 import { faltandoNaParte, limparParte, preArteEditavel, secaoDoSetor, SETORES_PREARTE, situacaoPreArte } from './prearte';
 import { AVISO_IA, type Comparador } from './ia';
 import { montarCatalogo, type ItemCatalogo } from './produtos';
+import { erpPadrao, type ConsultaErp, type Erp } from './erp';
 import { encadear, prazoDaEtapa, previsaoPedido, prazosIniciais, prioridadePorData } from './prazos';
 import type { ArquivoMeta, Repo } from './repo';
 import { aplicarPrazo, dataCampoParaMs, diaDe, fmtData, fmtDataCampo, fimDoDiaCampo, type Prazo } from './tempo';
@@ -66,6 +67,8 @@ export type Ctx = {
   ia: Comparador;
   correio: Correio;
   novoId: () => string;
+  /** ERP para os dados do produto. Sem ele, vale o simulado. */
+  erp?: Erp;
 };
 
 // ---------- utilitários ----------
@@ -332,6 +335,9 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
   };
   entrarEtapa(p, 'prearte', ctx, cfg);
   hist(p, ctx, 'Solicitação aberta', descricao || undefined);
+  const doErp = await consultarErp(ctx, { produto: p.produto });
+  if (doErp.encontrado && doErp.volumetria !== null && doErp.volumetria !== volumetria)
+    hist(p, ctx, 'Volumetria diferente do ERP', `${doErp.fonte}: ${fmtNum(doErp.volumetria)} ${doErp.unidade}. Informada: ${fmtNum(volumetria)}.`);
   await registrarIdiomas(ctx, p);
   // Cada setor da pré-arte é avisado para preencher a sua parte.
   await novoAviso(ctx, {
@@ -748,6 +754,20 @@ export async function comentarProduto(ctx: Ctx, e: Record<string, unknown>) {
   await ctx.repo.put('produto', prod.key, prod);
 }
 
+const fmtNum = (n: number) => String(n).replace('.', ',');
+
+/** Dados do produto no ERP, pelo código do produto cadastrado. Qualquer pessoa logada consulta. */
+export async function consultarErp(ctx: Ctx, e: Record<string, unknown>): Promise<ConsultaErp> {
+  const erp = ctx.erp ?? erpPadrao;
+  const key = chaveProduto(texto(e.produto, 200));
+  const prod = key ? await carregarProduto(ctx, key) : null;
+  if (!prod) return { encontrado: false, fonte: erp.fonte, motivo: 'Produto novo: ainda não está no ERP.' };
+  if (!prod.codigo) return { encontrado: false, fonte: erp.fonte, motivo: 'Produto sem código cadastrado: não dá para buscar no ERP.' };
+  const r = await erp.buscarPorCodigo(prod.codigo);
+  if (!r) return { encontrado: false, fonte: erp.fonte, motivo: `O código ${prod.codigo} não foi encontrado no ERP.` };
+  return { encontrado: true, fonte: erp.fonte, ...r };
+}
+
 export async function carregarArteAntiga(ctx: Ctx, e: Record<string, unknown>) {
   exigirSetor(ctx, ['pmo'], 'Só o PMO carrega artes antigas na galeria.');
   const nome = texto(e.produto, 120);
@@ -1133,6 +1153,7 @@ export async function registrarCapa(ctx: Ctx, e: Record<string, unknown>) {
 
 export const COMANDOS = {
   criarPedido,
+  consultarErp,
   assumir,
   voltar,
   salvarFicha,
