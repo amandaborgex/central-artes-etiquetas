@@ -116,6 +116,20 @@ Na aba Indicadores, acima das tabelas que já existiam:
   - Regra em `preArteInativa` (`src/lib/acesso-arquivo.ts`): cada ficha aponta a solicitação de origem, porque a ficha é copiada para o produto ainda na pré-arte. Ficha antiga sem origem conta como "arte já existe".
 - **Foto do produto na galeria:** sempre a arte na versão final mais recente que existir, mesmo em revisão. Sem peça "Arte", vale a peça final mais recente. Com filtro de peça, a mais recente daquela peça (`src/lib/capa.ts`).
 
+## Produto escolhido da lista (pedido da PO, 2026-12-14)
+- **Objetivo:** evitar que o mesmo produto seja cadastrado várias vezes. Um produto reúne arte, rótulo e etiqueta; a peça se escolhe na solicitação, não no nome.
+- **Na "Nova solicitação",** o nome do produto é um campo de busca com a lista dos produtos já cadastrados:
+  - a lista junta os produtos da galeria e os que já têm solicitação, mesmo sem galeria;
+  - cada item mostra as peças que já estão na galeria e quantas solicitações tem.
+- **Nome fora da lista:**
+  - mostra "não está na lista de produtos", com os **parecidos** já cadastrados (palavras em comum, sem acento, ignorando volume como "250ml");
+  - só segue com **"É um produto novo"** marcado.
+- **No servidor (`criarPedido`):**
+  - recusa um nome novo sem `produtoNovo`, com a mensagem "Escolha o produto na lista ou marque que é um produto novo.";
+  - um nome que já existe (sem diferença de acento ou maiúsculas) usa sempre o nome cadastrado.
+- **Visibilidade:** a lista (`Estado.catalogo`) vai para todos, só com nome, peças na galeria e número de solicitações. Não abre as solicitações dos outros.
+- **Código:** `src/lib/produtos.ts` e `src/components/produto-campo.tsx`.
+
 ## Decisões técnicas (registrar em ADR se o projeto seguir)
 - Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).
 - Fuso fixo UTC-3 (Brasil sem horário de verão). "N dias corridos" vence às 17h do N-ésimo dia.

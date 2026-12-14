@@ -3,14 +3,17 @@
 import { useMemo, useState } from 'react';
 import { encadear, prazoDaEtapa, prioridadePorData } from '@/lib/prazos';
 import { dataCampoParaMs, descreverPrazo, diasCorridosEntre, diasUteisEntre, fmtData } from '@/lib/tempo';
-import { chaveProduto, ETAPAS, montarPlano, PECAS, PECAS_FORMULARIO, PRIORIDADES, PRIORIDADES_ORDEM, type Arq, type Peca, type Prioridade } from '@/lib/tipos';
+import { ETAPAS, montarPlano, PECAS, PECAS_FORMULARIO, PRIORIDADES, PRIORIDADES_ORDEM, type Arq, type Peca, type Prioridade } from '@/lib/tipos';
 import { idiomasDosPaises } from '@/lib/idiomas';
 import { QuadroIdiomas } from './idiomas';
+import { CampoProduto } from './produto-campo';
+import { noCatalogo } from '@/lib/produtos';
 import { AvisoForaLeadTime, ChipPrioridade, EnviarArquivos, Erro, SelecaoPaises, useCentral } from './ui';
 
 export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) {
   const { estado, agora, acao, avisar } = useCentral();
   const [produto, setProduto] = useState('');
+  const [produtoNovo, setProdutoNovo] = useState(false);
   const [volumetria, setVolumetria] = useState('');
   const [quantidade, setQuantidade] = useState('');
   const [paises, setPaises] = useState<string[]>([]);
@@ -23,10 +26,7 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState(false);
 
-  const existente = useMemo(() => {
-    const k = chaveProduto(produto);
-    return k ? estado.produtos.find((p) => p.key === k) : undefined;
-  }, [produto, estado.produtos]);
+  const noCadastro = useMemo(() => noCatalogo(estado.catalogo, produto), [produto, estado.catalogo]);
   const podeExportar = pecas.includes('rotulo') || pecas.includes('etiqueta');
   const ehExportacao = podeExportar && exportacao === true;
   const plano = montarPlano(pecas.length ? pecas : ['arte']);
@@ -48,6 +48,7 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
     e.preventDefault();
     setErro('');
     if (!produto.trim()) return setErro('Informe o nome do produto.');
+    if (!noCadastro && !produtoNovo) return setErro('Escolha o produto na lista ou marque que é um produto novo.');
     if (!(Number(volumetria.replace(',', '.')) > 0)) return setErro('Informe a volumetria em ml.');
     if (!pecas.length) return setErro('Escolha pelo menos uma peça.');
     if (podeExportar && exportacao === null) return setErro('Responda se é para exportação.');
@@ -57,8 +58,13 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
     if (desejadaNoPassado) return setErro('A data limite não pode estar no passado.');
     setEnviando(true);
     try {
-      const r = await acao<{ id: string; codigo: string; prioridade: Prioridade }>('criarPedido', {
+      const r = await acao<{
+        id: string;
+        codigo: string;
+        prioridade: Prioridade;
+      }>('criarPedido', {
         produto,
+        produtoNovo: !noCadastro && produtoNovo,
         volumetria: Number(volumetria.replace(',', '.')),
         quantidade: quantidade === '' ? null : Number(quantidade),
         paises,
@@ -83,16 +89,10 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
       <h1>Nova solicitação</h1>
       <p className="ajuda">Para mudar uma arte que já está na galeria, use “Alteração da arte” na tela do produto.</p>
 
+      <div style={{ maxWidth: 600 }}>
+        <CampoProduto valor={produto} aoMudar={setProduto} novo={produtoNovo} aoMudarNovo={setProdutoNovo} />
+      </div>
       <div className="grade-2">
-        <div className="campo">
-          <label htmlFor="n-produto">Nome do produto (obrigatório)</label>
-          <input id="n-produto" type="text" value={produto} onChange={(e) => setProduto(e.target.value)} required aria-describedby="n-produto-ajuda" />
-          <small id="n-produto-ajuda" aria-live="polite">
-            {existente
-              ? `Este produto já está na galeria (${existente.nome}). A ficha técnica atual dele vem preenchida para o Marketing.`
-              : ' '}
-          </small>
-        </div>
         <div className="campo">
           <label htmlFor="n-vol">Volumetria em ml (obrigatório)</label>
           <input id="n-vol" type="text" inputMode="decimal" value={volumetria} onChange={(e) => setVolumetria(e.target.value)} placeholder="Ex.: 250 ou 7,5" />
@@ -162,8 +162,7 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
               {embarqueMs !== null && desejadaMs !== null && embarqueMs < desejadaMs && ' O embarque vem antes da data limite e foi usado no lugar dela.'}
             </div>
             <div className="ajuda">
-              Previsão por prioridade:{' '}
-              {PRIORIDADES_ORDEM.map((x) => `${PRIORIDADES[x].replace('Prioridade ', '')} ${fmtData(calc.previsoes[x])}`).join(' · ')}
+              Previsão por prioridade: {PRIORIDADES_ORDEM.map((x) => `${PRIORIDADES[x].replace('Prioridade ', '')} ${fmtData(calc.previsoes[x])}`).join(' · ')}
             </div>
           </>
         ) : (

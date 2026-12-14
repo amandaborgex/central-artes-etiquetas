@@ -5,6 +5,7 @@ import type { Correio, RegistroEmail, ResultadoEnvio } from './correio';
 import { idiomasDosPaises, idiomasIniciais, ordenar as ordenarIdiomas, paisesDisponiveis, podeEditarIdiomas, type CadastroIdiomas, type IdiomaPedido } from './idiomas';
 import { faltandoNaParte, limparParte, preArteEditavel, secaoDoSetor, SETORES_PREARTE, situacaoPreArte } from './prearte';
 import { AVISO_IA, type Comparador } from './ia';
+import { montarCatalogo, type ItemCatalogo } from './produtos';
 import { encadear, prazoDaEtapa, previsaoPedido, prazosIniciais, prioridadePorData } from './prazos';
 import type { ArquivoMeta, Repo } from './repo';
 import { aplicarPrazo, dataCampoParaMs, diaDe, fmtData, fmtDataCampo, fimDoDiaCampo, type Prazo } from './tempo';
@@ -274,6 +275,10 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
   const key = chaveProduto(produto);
   exigir(key, 'Nome do produto inválido.');
   const existente = await carregarProduto(ctx, key);
+  // O produto vem da lista (catálogo). Nome que não está nela só entra marcado como produto novo,
+  // para o mesmo produto não ser cadastrado várias vezes (pedido da PO, 2026-12-14).
+  const anterior = existente ? null : (await ctx.repo.list<Pedido>('pedido')).find((x) => x.produtoKey === key);
+  exigir(existente || anterior || e.produtoNovo === true, 'Escolha o produto na lista ou marque que é um produto novo.');
   const ultimaFicha = existente?.fichas.at(-1);
   const fichaBase: Campos = ultimaFicha ? { ...ultimaFicha.campos } : { nome: produto, volume: `${String(volumetria).replace('.', ',')} ml` };
 
@@ -281,7 +286,7 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
   const p: Pedido = {
     id: ctx.novoId(),
     codigo: await novoCodigo(ctx),
-    produto: existente?.nome ?? produto,
+    produto: existente?.nome ?? anterior?.produto ?? produto,
     produtoKey: key,
     volumetria,
     quantidade,
@@ -1165,6 +1170,8 @@ export type Estado = {
   avisos: Aviso[];
   config: ConfigPrazos;
   idiomas: CadastroIdiomas;
+  /** Todos os produtos (nome, peças na galeria, nº de solicitações), para a lista da solicitação. */
+  catalogo: ItemCatalogo[];
   pessoas: Pessoa[];
   avisoIA: string;
   /** Só para o PMO: os e-mails que o sistema enviou ou registrou. */
@@ -1173,9 +1180,13 @@ export type Estado = {
 
 /** O que o usuário pode ver, filtrado no servidor. */
 export async function estado(repo: Repo, user: Usuario, agora: number): Promise<Estado> {
-  const pedidos = (await repo.list<Pedido>('pedido')).filter((p) => podeVerPedido(user, p));
+  const todos = await repo.list<Pedido>('pedido');
+  const pedidos = todos.filter((p) => podeVerPedido(user, p));
+  const base = await repo.list<Produto>('produto');
+  // Só nome e contagem: a lista evita cadastro repetido sem abrir as solicitações dos outros.
+  const catalogo = montarCatalogo(base, todos);
   // Documentos do produto (dossiê, MSDS, CLV): só Regulatório e Comercial.
-  const produtos = (await repo.list<Produto>('produto')).map((p) => (podeVerDocs(user.setor) ? { ...p, documentos: p.documentos ?? [] } : { ...p, documentos: [] }));
+  const produtos = base.map((p) => (podeVerDocs(user.setor) ? { ...p, documentos: p.documentos ?? [] } : { ...p, documentos: [] }));
   const avisos = (await repo.list<Aviso>('aviso'))
     .filter((a) => user.setor && a.setores.includes(user.setor) && !a.dispensadoPor.includes(user.email))
     .sort((a, b) => b.em - a.em);
@@ -1183,5 +1194,5 @@ export async function estado(repo: Repo, user: Usuario, agora: number): Promise<
   const pessoas = user.setor === 'pmo' ? (await repo.list<Pessoa>('pessoa')).sort((a, b) => a.nome.localeCompare(b.nome)) : [];
   const emails = user.setor === 'pmo' ? (await repo.list<RegistroEmail>('email')).sort((a, b) => b.em - a.em).slice(0, 100) : [];
   const idiomas = await lerIdiomas(repo);
-  return { user, agora, pedidos, produtos, avisos, config, idiomas, pessoas, emails, avisoIA: AVISO_IA };
+  return { user, agora, pedidos, produtos, avisos, config, idiomas, catalogo, pessoas, emails, avisoIA: AVISO_IA };
 }

@@ -81,7 +81,7 @@ describe('roteiro de aceite (seção 15)', () => {
     expect(p.previsaoInicial).toBeGreaterThan(agora);
 
     // Solicitante não vê pedido de outra pessoa; setores veem tudo.
-    const outro = await S.criarPedido(ctx(MKT), { produto: 'Outro', volumetria: 100, pecas: ['arte'], dataDesejada: '2028-01-01' });
+    const outro = await S.criarPedido(ctx(MKT), { produtoNovo: true, produto: 'Outro', volumetria: 100, pecas: ['arte'], dataDesejada: '2028-01-01' });
     expect((await S.estado(repo, ctx(SOL).user, agora)).pedidos.map((x) => x.id)).toEqual([id]);
     await expect(S.comentar(ctx(SOL), { id: outro.id, texto: 'oi' })).rejects.toThrow('não encontrada');
     expect((await S.estado(repo, ctx(PCP).user, agora)).pedidos).toHaveLength(2);
@@ -212,12 +212,12 @@ describe('roteiro de aceite (seção 15)', () => {
     const cfg2 = await S.lerConfig(repo);
     expect(cfg2.por).toBe(PMO);
     expect(leadTime(cfg2, agora).find((l) => l.prio === 'baixa')!.semEtiqueta.fim).toBeGreaterThan(antes);
-    const novo = await S.criarPedido(ctx(SOL), { produto: 'Shampoo', volumetria: 300, pecas: ['arte'], dataDesejada: '2028-06-01' });
+    const novo = await S.criarPedido(ctx(SOL), { produtoNovo: true, produto: 'Shampoo', volumetria: 300, pecas: ['arte'], dataDesejada: '2028-06-01' });
     expect((await pedido(novo.id)).prazoU).toEqual({ v: 20, u: 'du' });
   });
 
   it('PCP e solicitante não agem nas etapas; avisos podem ser dispensados por pessoa', async () => {
-    const { id } = await S.criarPedido(ctx(SOL), { produto: 'Óleo', volumetria: 60, pecas: ['arte'], dataDesejada: '2027-12-31' });
+    const { id } = await S.criarPedido(ctx(SOL), { produtoNovo: true, produto: 'Óleo', volumetria: 60, pecas: ['arte'], dataDesejada: '2027-12-31' });
     await expect(S.assumir(ctx(PCP), { id })).rejects.toThrow('Só Marketing');
     await expect(S.assumir(ctx(SOL), { id })).rejects.toThrow('Só Marketing');
     await S.comentar(ctx(PCP), { id, texto: 'Acompanhando' });
@@ -237,7 +237,7 @@ describe('roteiro de aceite (seção 15)', () => {
   });
 
   it('suprimentos "não precisa de compra" conclui; o indicador AS conta etapas atrasadas', async () => {
-    const { id } = await S.criarPedido(ctx(SOL), { produto: 'Creme', volumetria: 200, pecas: ['arte'], dataDesejada: '2026-12-20' });
+    const { id } = await S.criarPedido(ctx(SOL), { produtoNovo: true, produto: 'Creme', volumetria: 200, pecas: ['arte'], dataDesejada: '2026-12-20' });
     await S.salvarFicha(ctx(MKT), { id, campos: { nome: 'Creme' } });
     await preencherPreArte(id);
     agora = br('2026-12-21T09:00:00'); // muito depois do prazo de 2 dias úteis
@@ -263,7 +263,7 @@ describe('roteiro de aceite (seção 15)', () => {
     const prev = prioridadePorData(cfg, montarPlano(['arte']), agora, Infinity).previsoes;
     const dia = (ms: number) => new Date(ms - 3 * 3600_000).toISOString().slice(0, 10);
     const criar = (dataDesejada: string, extra: Record<string, unknown> = {}) =>
-      S.criarPedido(ctx(SOL), { produto: 'Gel', volumetria: 100, pecas: ['arte'], dataDesejada, prioridade: 'alta', ...extra });
+      S.criarPedido(ctx(SOL), { produtoNovo: true, produto: 'Gel', volumetria: 100, pecas: ['arte'], dataDesejada, prioridade: 'alta', ...extra });
 
     // Data folgada → baixa, mesmo pedindo "alta".
     expect((await pedido((await criar(dia(prev.baixa))).id)).prioridade).toBe('baixa');
@@ -275,7 +275,7 @@ describe('roteiro de aceite (seção 15)', () => {
     expect((await pedido(apertado.id)).historico.at(-1)!.obs).toContain('Nem a prioridade alta conclui');
     // Exportação: o embarque, quando vem antes, é o limite.
     const exp = await S.criarPedido(ctx(SOL), {
-      produto: 'Gel', volumetria: 100, pecas: ['rotulo'], exportacao: true, paises: ['Chile'], embarque: '2027-01-08', dataDesejada: '2028-01-01',
+      produtoNovo: true, produto: 'Gel', volumetria: 100, pecas: ['rotulo'], exportacao: true, paises: ['Chile'], embarque: '2027-01-08', dataDesejada: '2028-01-01',
     });
     expect(exp.prioridade).not.toBe('baixa');
     // Data obrigatória e não pode estar no passado.
@@ -389,7 +389,7 @@ describe('idiomas da etiqueta por país', () => {
     expect(cad0.linhas.find((x) => x.pais === 'Argentina')?.idiomas).toEqual(['Espanhol']);
     expect(cad0.linhas.find((x) => x.pais === 'Estados Unidos')?.idiomas).toEqual([]);
 
-    const { id } = await S.criarPedido(ctx(COM), { produto: 'Óleo X', volumetria: 60, pecas: ['etiqueta'], paises: ['França', 'Estados Unidos'], exportacao: true, embarque: '2027-03-01', dataDesejada: '2027-03-01' });
+    const { id } = await S.criarPedido(ctx(COM), { produtoNovo: true, produto: 'Óleo X', volumetria: 60, pecas: ['etiqueta'], paises: ['França', 'Estados Unidos'], exportacao: true, embarque: '2027-03-01', dataDesejada: '2027-03-01' });
     let p = await pedido(id);
     expect(p.idiomasEtiqueta).toEqual([
       { pais: 'França', idiomas: ['Francês'], obs: '' },
@@ -417,7 +417,7 @@ describe('idiomas da etiqueta por país', () => {
     // A solicitação já aberta guarda o que valia; país novo do cadastro passa a ser aceito.
     p = await pedido(id);
     expect(p.idiomasEtiqueta![0]!.idiomas).toEqual(['Francês']);
-    const nova = await S.criarPedido(ctx(COM), { produto: 'Óleo Y', volumetria: 60, pecas: ['etiqueta'], paises: ['Holanda', 'Atlântida'], dataDesejada: '2027-03-01' });
+    const nova = await S.criarPedido(ctx(COM), { produtoNovo: true, produto: 'Óleo Y', volumetria: 60, pecas: ['etiqueta'], paises: ['Holanda', 'Atlântida'], dataDesejada: '2027-03-01' });
     expect((await pedido(nova.id)).paises).toEqual(['Holanda']);
     expect((await pedido(nova.id)).idiomasEtiqueta).toEqual([{ pais: 'Holanda', idiomas: ['Holandês'], obs: '' }]);
 
@@ -425,5 +425,31 @@ describe('idiomas da etiqueta por país', () => {
     await S.salvarIdioma(ctx(PMO), { pais: 'Holanda', remover: true });
     expect((await S.lerIdiomas(repo)).mudancas.at(-1)).toMatchObject({ pais: 'Holanda', depois: null });
     expect((await S.estado(repo, ctx(SOL).user, agora)).idiomas.linhas.some((x) => x.pais === 'Holanda')).toBe(false);
+  });
+});
+
+describe('produto escolhido da lista (catálogo)', () => {
+  const dados = { volumetria: 250, pecas: ['arte', 'rotulo', 'etiqueta'], dataDesejada: '2027-06-01' };
+  it('nome fora da lista só entra marcado como produto novo, e o mesmo produto não se repete', async () => {
+    await expect(S.criarPedido(ctx(SOL), { ...dados, produto: 'Sérum Brilho' })).rejects.toThrow('Escolha o produto na lista');
+    const a = await S.criarPedido(ctx(SOL), { ...dados, produto: 'Sérum Brilho', produtoNovo: true });
+    // Já existe (por uma solicitação, ainda sem galeria): não precisa marcar como novo e fica com o nome cadastrado.
+    const b = await S.criarPedido(ctx(COM), { ...dados, produto: 'serum brilho', pecas: ['etiqueta'] });
+    expect((await pedido(b.id)).produto).toBe('Sérum Brilho');
+    expect((await pedido(b.id)).produtoKey).toBe((await pedido(a.id)).produtoKey);
+    // A lista vem para todos, mesmo quem não vê a solicitação, só com nome e contagem.
+    const cat = (await S.estado(repo, ctx(MKT).user, agora)).catalogo;
+    expect(cat.filter((i) => i.nome === 'Sérum Brilho')).toEqual([{ key: 'serum-brilho', nome: 'Sérum Brilho', naGaleria: [], pedidos: 2 }]);
+  });
+  it('a lista mostra as peças que o produto já tem na galeria e acha nomes parecidos', async () => {
+    const { montarCatalogo, parecidos, buscarNoCatalogo } = await import('@/lib/produtos');
+    await S.carregarArteAntiga(ctx(PMO), { produto: 'Máscara Ômega', peca: 'rotulo', paises: [], arquivo: await arquivo(PMO, 'r.png', 'r') });
+    await S.carregarArteAntiga(ctx(PMO), { produto: 'Máscara Ômega', peca: 'arte', paises: [], arquivo: await arquivo(PMO, 'a.png', 'a') });
+    const cat = montarCatalogo(await repo.list<Produto>('produto'), []);
+    expect(cat.find((i) => i.key === 'mascara-omega')!.naGaleria).toEqual(['arte', 'rotulo']);
+    expect(parecidos(cat, 'Mascara Omega 250ml').map((i) => i.nome)).toEqual(['Máscara Ômega']);
+    expect(parecidos(cat, 'Omega Máscara Rótulo').map((i) => i.nome)).toEqual(['Máscara Ômega']);
+    expect(parecidos(cat, 'Shampoo Liso')).toEqual([]);
+    expect(buscarNoCatalogo(cat, 'omega masc').map((i) => i.nome)).toEqual(['Máscara Ômega']);
   });
 });
