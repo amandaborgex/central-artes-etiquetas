@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 import { encadear, prazoDaEtapa, prioridadePorData } from '@/lib/prazos';
 import { dataCampoParaMs, descreverPrazo, diasCorridosEntre, diasUteisEntre, fmtData } from '@/lib/tempo';
 import { chaveProduto, ETAPAS, montarPlano, PECAS, PECAS_FORMULARIO, PRIORIDADES, PRIORIDADES_ORDEM, type Arq, type Peca, type Prioridade } from '@/lib/tipos';
+import { idiomasDosPaises } from '@/lib/idiomas';
+import { QuadroIdiomas } from './idiomas';
 import { AvisoForaLeadTime, ChipPrioridade, EnviarArquivos, Erro, SelecaoPaises, useCentral } from './ui';
 
 export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) {
@@ -136,6 +138,7 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
           </div>
         )}
       </div>
+      <QuadroIdiomas itens={idiomasDosPaises(estado.idiomas, paises)} titulo="A etiqueta precisa sair em" />
 
       <div className="campo" style={{ maxWidth: 360 }}>
         <label htmlFor="n-desejada">Data limite para todo o processo (obrigatória)</label>

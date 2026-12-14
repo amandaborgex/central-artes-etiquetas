@@ -1,5 +1,6 @@
 'use client';
 
+import { IdiomasDoPedido } from './idiomas';
 import { useState } from 'react';
 import { descreverPrazo, fmtData, fmtDataCampo, fmtDataHora } from '@/lib/tempo';
 import { ETAPAS, GRAVIDADES, nomeSetor, PECAS, type Arq, type EtapaId, type Gravidade, type Pedido, type Peca } from '@/lib/tipos';
@@ -115,6 +116,8 @@ export function DetalhePedido({ id, aoFechar }: { id: string; aoFechar: () => vo
           </>
         )}
       </section>
+
+      <IdiomasDoPedido p={p} />
 
       <AcoesEtapa p={p} ehDono={ehDono} />
 

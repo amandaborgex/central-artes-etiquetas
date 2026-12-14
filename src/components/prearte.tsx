@@ -1,5 +1,6 @@
 'use client';
 
+import { resumoIdiomas } from '@/lib/idiomas';
 import { useState } from 'react';
 import { valorTexto } from '@/lib/ficha';
 import { faltandoNaParte, preArteEditavel, situacaoPreArte, type CampoPreArte, type SecaoPreArte } from '@/lib/prearte';
@@ -50,7 +51,10 @@ function ParteSetor({ p, secao, minha, editavel }: { p: Pedido; secao: SecaoPreA
   const podeEditar = minha && editavel;
 
   function abrir() {
-    setCampos({ ...(atual?.campos ?? {}) });
+    const c: Campos = { ...(atual?.campos ?? {}) };
+    // O Comercial já começa com os idiomas do cadastro por país (pode mudar).
+    if (secao.setor === 'comercial' && !c.idiomas && p.idiomasEtiqueta?.length) c.idiomas = resumoIdiomas(p.idiomasEtiqueta).join(', ');
+    setCampos(c);
     setErro('');
     setEditando(true);
   }

@@ -1,3 +1,4 @@
+import type { IdiomaPedido } from './idiomas';
 import type { PreArte } from './prearte';
 import type { Prazo } from './tempo';
 
@@ -151,6 +152,8 @@ export type Pedido = {
   quantidade: number | null;
   paises: string[];
   pais: string;
+  /** Idiomas que a etiqueta precisa ter, conforme o cadastro por país no momento da abertura. */
+  idiomasEtiqueta?: IdiomaPedido[];
   pecas: Peca[];
   tipo: string;
   exportacao: boolean;
@@ -287,6 +290,7 @@ export const PAISES = [
   'Colômbia',
   'Emirados Árabes Unidos',
   'Equador',
+  'Eslovênia',
   'Espanha',
   'Estados Unidos',
   'França',

@@ -2,6 +2,7 @@
 // resolvido pelo cadastro: as permissões valem aqui, não só na tela.
 import { limparCampos } from './ficha';
 import type { Correio, RegistroEmail, ResultadoEnvio } from './correio';
+import { idiomasDosPaises, idiomasIniciais, ordenar as ordenarIdiomas, paisesDisponiveis, podeEditarIdiomas, type CadastroIdiomas, type IdiomaPedido } from './idiomas';
 import { faltandoNaParte, limparParte, preArteEditavel, secaoDoSetor, SETORES_PREARTE, situacaoPreArte } from './prearte';
 import { AVISO_IA, type Comparador } from './ia';
 import { encadear, prazoDaEtapa, previsaoPedido, prazosIniciais, prioridadePorData } from './prazos';
@@ -16,7 +17,7 @@ import {
   GRAVIDADES,
   montarPlano,
   nomeSetor,
-  PAISES,
+
   PECAS,
   PECAS_FORMULARIO,
   PECAS_LISTA,
@@ -83,6 +84,32 @@ function arq(m: ArquivoMeta): Arq {
 
 export async function lerConfig(repo: Repo): Promise<ConfigPrazos> {
   return (await repo.get<ConfigPrazos>('config', 'prazos')) ?? prazosIniciais();
+}
+
+export async function lerIdiomas(repo: Repo): Promise<CadastroIdiomas> {
+  return (await repo.get<CadastroIdiomas>('config', 'idiomas')) ?? idiomasIniciais();
+}
+
+/** Países válidos: os da lista fixa e os do cadastro de idiomas. */
+async function paisesDe(ctx: Ctx, v: unknown): Promise<string[]> {
+  if (!Array.isArray(v)) return [];
+  const validos = paisesDisponiveis(await lerIdiomas(ctx.repo));
+  return [...new Set(v.filter((x): x is string => typeof x === 'string' && validos.includes(x)))];
+}
+
+/** Guarda na solicitação os idiomas exigidos pelos países (como estavam no cadastro na abertura). */
+async function registrarIdiomas(ctx: Ctx, p: Pedido) {
+  if (!p.paises.length) return;
+  const l: IdiomaPedido[] = idiomasDosPaises(await lerIdiomas(ctx.repo), p.paises);
+  p.idiomasEtiqueta = l;
+  const com = l.filter((x) => x.idiomas.length);
+  const sem = l.filter((x) => !x.idiomas.length).map((x) => x.pais);
+  hist(
+    p,
+    ctx,
+    'Idiomas da etiqueta conforme o cadastro',
+    [com.map((x) => `${x.pais}: ${x.idiomas.join(', ')}`).join('; '), sem.length ? `Sem idioma cadastrado: ${sem.join(', ')}.` : ''].filter(Boolean).join('. '),
+  );
 }
 
 export function podeVerPedido(user: Usuario, p: Pedido): boolean {
@@ -219,7 +246,7 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
     quantidade = Number(e.quantidade);
     exigir(Number.isInteger(quantidade) && quantidade >= 0, 'A quantidade deve ser um número inteiro de unidades.');
   }
-  const paises = Array.isArray(e.paises) ? [...new Set(e.paises.filter((x): x is string => typeof x === 'string' && PAISES.includes(x)))] : [];
+  const paises = await paisesDe(ctx, e.paises);
   const pecas = Array.isArray(e.pecas) ? PECAS_FORMULARIO.filter((x) => (e.pecas as unknown[]).includes(x)) : [];
   exigir(pecas.length > 0, 'Escolha pelo menos uma peça.');
   const podeExportar = pecas.includes('rotulo') || pecas.includes('etiqueta');
@@ -300,6 +327,7 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
   };
   entrarEtapa(p, 'prearte', ctx, cfg);
   hist(p, ctx, 'Solicitação aberta', descricao || undefined);
+  await registrarIdiomas(ctx, p);
   // Cada setor da pré-arte é avisado para preencher a sua parte.
   await novoAviso(ctx, {
     titulo: `Pré-arte para preencher: ${p.produto}`,
@@ -723,7 +751,7 @@ export async function carregarArteAntiga(ctx: Ctx, e: Record<string, unknown>) {
   exigir(key, 'Nome do produto inválido.');
   const tipo = e.peca as Peca;
   exigir(PECAS_LISTA.includes(tipo), 'Escolha a peça.');
-  const paises = Array.isArray(e.paises) ? [...new Set(e.paises.filter((x): x is string => typeof x === 'string' && PAISES.includes(x)))] : [];
+  const paises = await paisesDe(ctx, e.paises);
   const m = await resolverArquivo(ctx, e.arquivo);
   const prod = (await carregarProduto(ctx, key)) ?? produtoNovo(key, nome);
   const chave = chavePaises(paises);
@@ -756,7 +784,7 @@ export async function anexarDocProduto(ctx: Ctx, e: Record<string, unknown>) {
   const tipo = e.tipo as TipoDoc;
   exigir(DOCS_LISTA.includes(tipo), 'Escolha o tipo de documento.');
   const m = await resolverArquivo(ctx, e.arquivo);
-  const paises = DOCS_PRODUTO[tipo].porPais && Array.isArray(e.paises) ? [...new Set(e.paises.filter((x): x is string => typeof x === 'string' && PAISES.includes(x)))].sort() : [];
+  const paises = DOCS_PRODUTO[tipo].porPais ? (await paisesDe(ctx, e.paises)).sort() : [];
   if (tipo === 'clv') exigir(paises.length > 0, 'Informe o país do certificado de livre venda.');
   const validade = texto(e.validade, 10) || null;
   exigir(validade === null || dataCampoParaMs(validade) !== null, 'Data de validade inválida.');
@@ -930,6 +958,7 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
   };
   entrarEtapa(p, 'criacao', ctx, cfg);
   hist(p, ctx, 'Alteração da arte pedida: começa na Criação das peças', motivo);
+  await registrarIdiomas(ctx, p);
   hist(
     p,
     ctx,
@@ -1033,6 +1062,33 @@ export async function salvarPrazos(ctx: Ctx, e: Record<string, unknown>) {
   await ctx.repo.put('config', 'prazos', novo);
 }
 
+/** Cadastro de idiomas por país: inclui, altera ou retira um país. Cada mudança fica registrada. */
+export async function salvarIdioma(ctx: Ctx, e: Record<string, unknown>) {
+  exigir(podeEditarIdiomas(ctx.user.setor), 'Só Regulatório, Marketing e PMO editam os idiomas por país.', 403);
+  const pais = texto(e.pais, 60);
+  exigir(pais, 'Informe o país.');
+  exigir(pais !== 'Outro', 'Escreva o nome do país.');
+  const cad = await lerIdiomas(ctx.repo);
+  const atual = cad.linhas.find((x) => x.pais.localeCompare(pais, 'pt-BR', { sensitivity: 'base' }) === 0) ?? null;
+  const nomePais = atual?.pais ?? pais;
+  const antes = atual ? { idiomas: atual.idiomas, obs: atual.obs } : null;
+  let depois: { idiomas: string[]; obs: string } | null = null;
+  if (e.remover === true) {
+    exigir(atual, 'País não está no cadastro.', 404);
+    cad.linhas = cad.linhas.filter((x) => x !== atual);
+  } else {
+    const idiomas = Array.isArray(e.idiomas) ? [...new Set(e.idiomas.map((x) => texto(x, 40)).filter(Boolean))].slice(0, 10) : [];
+    exigir(idiomas.length > 0, 'Informe pelo menos um idioma.');
+    const obs = texto(e.obs, 500);
+    depois = { idiomas, obs };
+    const linha = { pais: nomePais, idiomas, obs, em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome };
+    cad.linhas = ordenarIdiomas([...cad.linhas.filter((x) => x !== atual), linha]);
+  }
+  cad.mudancas.push({ em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, pais: nomePais, antes, depois });
+  await ctx.repo.put('config', 'idiomas', cad);
+  return { pais: nomePais };
+}
+
 export async function salvarPessoa(ctx: Ctx, e: Record<string, unknown>) {
   exigirSetor(ctx, ['pmo'], 'Só o PMO cadastra pessoas.');
   const email = texto(e.email, 200).toLowerCase();
@@ -1091,6 +1147,7 @@ export const COMANDOS = {
   anexarDocProduto,
   alteracaoArte,
   salvarPrazos,
+  salvarIdioma,
   salvarPessoa,
   removerPessoa,
   dispensarAviso,
@@ -1107,6 +1164,7 @@ export type Estado = {
   produtos: Produto[];
   avisos: Aviso[];
   config: ConfigPrazos;
+  idiomas: CadastroIdiomas;
   pessoas: Pessoa[];
   avisoIA: string;
   /** Só para o PMO: os e-mails que o sistema enviou ou registrou. */
@@ -1124,5 +1182,6 @@ export async function estado(repo: Repo, user: Usuario, agora: number): Promise<
   const config = await lerConfig(repo);
   const pessoas = user.setor === 'pmo' ? (await repo.list<Pessoa>('pessoa')).sort((a, b) => a.nome.localeCompare(b.nome)) : [];
   const emails = user.setor === 'pmo' ? (await repo.list<RegistroEmail>('email')).sort((a, b) => b.em - a.em).slice(0, 100) : [];
-  return { user, agora, pedidos, produtos, avisos, config, pessoas, emails, avisoIA: AVISO_IA };
+  const idiomas = await lerIdiomas(repo);
+  return { user, agora, pedidos, produtos, avisos, config, idiomas, pessoas, emails, avisoIA: AVISO_IA };
 }

@@ -379,3 +379,49 @@ describe('aviso automático de validade', () => {
     expect(await S.verificarValidades(sis())).toBe(0);
   });
 });
+
+describe('idiomas da etiqueta por país', () => {
+  it('a solicitação guarda os idiomas do cadastro; Regulatório, Marketing e PMO mantêm o cadastro', async () => {
+    // Carga inicial a partir da planilha de exportação.
+    const cad0 = await S.lerIdiomas(repo);
+    expect(cad0.linhas.find((x) => x.pais === 'França')?.idiomas).toEqual(['Francês']);
+    expect(cad0.linhas.find((x) => x.pais === 'Polônia')?.idiomas).toEqual(['Inglês']);
+    expect(cad0.linhas.find((x) => x.pais === 'Argentina')?.idiomas).toEqual(['Espanhol']);
+    expect(cad0.linhas.find((x) => x.pais === 'Estados Unidos')?.idiomas).toEqual([]);
+
+    const { id } = await S.criarPedido(ctx(COM), { produto: 'Óleo X', volumetria: 60, pecas: ['etiqueta'], paises: ['França', 'Estados Unidos'], exportacao: true, embarque: '2027-03-01', dataDesejada: '2027-03-01' });
+    let p = await pedido(id);
+    expect(p.idiomasEtiqueta).toEqual([
+      { pais: 'França', idiomas: ['Francês'], obs: '' },
+      { pais: 'Estados Unidos', idiomas: [], obs: 'Na planilha está "??": a confirmar.' },
+    ]);
+    expect(p.historico.find((h) => h.acao === 'Idiomas da etiqueta conforme o cadastro')?.obs).toBe('França: Francês. Sem idioma cadastrado: Estados Unidos.');
+
+    // Só Regulatório, Marketing e PMO editam.
+    await expect(S.salvarIdioma(ctx(COM), { pais: 'França', idiomas: ['Inglês'] })).rejects.toThrow('Só Regulatório, Marketing e PMO');
+    await expect(S.salvarIdioma(ctx(SOL), { pais: 'França', idiomas: ['Inglês'] })).rejects.toThrow('Só Regulatório, Marketing e PMO');
+    await expect(S.salvarIdioma(ctx(REG), { pais: 'França', idiomas: [] })).rejects.toThrow('pelo menos um idioma');
+
+    await S.salvarIdioma(ctx(REG), { pais: 'frança', idiomas: ['Francês', 'Inglês'], obs: 'Nova exigência' });
+    await S.salvarIdioma(ctx(MKT), { pais: 'Holanda', idiomas: ['Holandês'] });
+    const cad = await S.lerIdiomas(repo);
+    expect(cad.linhas.filter((x) => x.pais === 'França')).toHaveLength(1);
+    expect(cad.linhas.find((x) => x.pais === 'França')).toMatchObject({ idiomas: ['Francês', 'Inglês'], nome: 'Renata Lima' });
+    expect(cad.mudancas.map((m) => [m.pais, m.antes?.idiomas ?? null, m.depois?.idiomas ?? null])).toEqual([
+      ['França', ['Francês'], ['Francês', 'Inglês']],
+      ['Holanda', null, ['Holandês']],
+    ]);
+
+    // A solicitação já aberta guarda o que valia; país novo do cadastro passa a ser aceito.
+    p = await pedido(id);
+    expect(p.idiomasEtiqueta![0]!.idiomas).toEqual(['Francês']);
+    const nova = await S.criarPedido(ctx(COM), { produto: 'Óleo Y', volumetria: 60, pecas: ['etiqueta'], paises: ['Holanda', 'Atlântida'], dataDesejada: '2027-03-01' });
+    expect((await pedido(nova.id)).paises).toEqual(['Holanda']);
+    expect((await pedido(nova.id)).idiomasEtiqueta).toEqual([{ pais: 'Holanda', idiomas: ['Holandês'], obs: '' }]);
+
+    // Tirar do cadastro também fica registrado.
+    await S.salvarIdioma(ctx(PMO), { pais: 'Holanda', remover: true });
+    expect((await S.lerIdiomas(repo)).mudancas.at(-1)).toMatchObject({ pais: 'Holanda', depois: null });
+    expect((await S.estado(repo, ctx(SOL).user, agora)).idiomas.linhas.some((x) => x.pais === 'Holanda')).toBe(false);
+  });
+});

@@ -75,6 +75,24 @@ Na aba Indicadores, acima das tabelas que já existiam:
   - A validade vale até o fim do dia informado.
 - Comando `anexarDocProduto`; campo `documentos` no produto (opcional, para os produtos já gravados).
 
+## Idiomas da etiqueta por país (pedido da PO, 2026-12-14)
+- Fonte: planilha "PORTAFOLIO COMPLETO EXPORTAÇÃO" (linha "RÓTULO OU ETIQUETA - IDIOMA"). As células por produto estão vazias; só a regra por país foi trazida.
+- **Carga inicial:**
+  - América Latina (Argentina, Bolívia, Chile, Colômbia, Equador, México, Paraguai, Peru, Uruguai) e Espanha: espanhol.
+  - França: francês. Lituânia: lituano. Polônia e Eslovênia: inglês.
+  - Estados Unidos: "??" na planilha, fica "A confirmar".
+  - Eslovênia entrou na lista de países.
+- **Tela "Idiomas por país"** (`src/lib/idiomas.ts`, `src/components/idiomas.tsx`):
+  - Todos consultam. Regulatório, Marketing e PMO cadastram, editam e tiram países `[a confirmar com a PO]`.
+  - País novo cadastrado passa a aparecer na escolha de países.
+  - Cada mudança fica no histórico (antes → depois, quem e quando), só inclusão.
+- **Na solicitação:**
+  - A nova solicitação mostra "A etiqueta precisa sair em" assim que os países são escolhidos.
+  - Na abertura (e na alteração da arte), a solicitação guarda os idiomas que valiam e registra no histórico. Se o cadastro mudar depois, a tela avisa o que vale hoje.
+  - País sem idioma cadastrado aparece como "sem idioma cadastrado", com orientação de confirmar com o Regulatório.
+  - Na pré-arte, o campo "Idiomas da embalagem" do Comercial já começa preenchido com os idiomas do cadastro.
+- **Pendências da PO:** idioma dos EUA; se a "Versão Europa" (produtos EU em francês, inglês e holandês) deve virar regra; quem mantém o cadastro.
+
 ## Pré-arte como formulário por setor (decisão da PO, 2026-12-10)
 - A pré-arte deixou de ser imagem: hoje ela é uma planilha Excel em que cada setor põe o que é de sua responsabilidade. Na Central virou um **formulário, como a ficha técnica, com uma parte por setor**. Objetivo da PO: a arte sair certa e sem vários ajustes.
 - **Partes:** Comercial, Marketing, Laboratório de CQ, Regulatório e Suprimentos (`src/lib/prearte.ts`).

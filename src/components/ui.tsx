@@ -3,7 +3,8 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Estado } from '@/lib/servico';
 import { diasUteisEntre, fmtData, situacaoPrazo } from '@/lib/tempo';
-import { ETAPAS, PAISES, type Arq, type Pedido, type Prioridade } from '@/lib/tipos';
+import { paisesDisponiveis } from '@/lib/idiomas';
+import { ETAPAS, type Arq, type Pedido, type Prioridade } from '@/lib/tipos';
 import { abrirPdf, renderizarPagina } from './pdfjs';
 
 // ---------- contexto da aplicação ----------
@@ -310,7 +311,8 @@ export function SelecaoPaises({ valor, aoMudar, rotulo = 'Países', obrigatorio 
   const [ativo, setAtivo] = useState(0);
   const id = useId();
   const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const opcoes = PAISES.filter((p) => !valor.includes(p) && norm(p).includes(norm(busca)));
+  const { estado } = useCentral();
+  const opcoes = paisesDisponiveis(estado.idiomas).filter((p) => !valor.includes(p) && norm(p).includes(norm(busca)));
   function escolher(p: string) {
     aoMudar([...valor, p]);
     setBusca('');

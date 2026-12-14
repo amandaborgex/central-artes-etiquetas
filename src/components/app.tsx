@@ -8,15 +8,17 @@ import { Indicadores } from './indicadores';
 import { NovaSolicitacao } from './nova';
 import { Painel } from './painel';
 import { DetalhePedido } from './pedido';
+import { IdiomasPorPais } from './idiomas';
 import { TabelaPrazos } from './prazos';
 import { CentralCtx, type Central, type EstadoCliente } from './ui';
 
-type Aba = 'painel' | 'nova' | 'galeria' | 'prazos' | 'indicadores' | 'equipe';
+type Aba = 'painel' | 'nova' | 'galeria' | 'prazos' | 'idiomas' | 'indicadores' | 'equipe';
 const NOMES: Record<Aba, string> = {
   painel: 'Painel',
   nova: 'Nova solicitação',
   galeria: 'Galeria',
   prazos: 'Prazos e lead time',
+  idiomas: 'Idiomas por país',
   indicadores: 'Indicadores',
   equipe: 'Equipe',
 };
@@ -107,7 +109,7 @@ export function App() {
     return <main>{erro ? <div className="alerta alerta-erro">{erro}</div> : <p>Carregando…</p>}</main>;
   }
   const u = estado.user;
-  const abas: Aba[] = ['painel', 'nova', 'galeria', 'prazos'];
+  const abas: Aba[] = ['painel', 'nova', 'galeria', 'prazos', 'idiomas'];
   if (u.setor) abas.push('indicadores');
   if (u.setor === 'pmo') abas.push('equipe');
 
@@ -158,6 +160,7 @@ export function App() {
         {aba === 'nova' && <NovaSolicitacao aoCriar={(id) => { irPara('painel'); setPedidoAberto(id); }} />}
         {aba === 'galeria' && <Galeria />}
         {aba === 'prazos' && <TabelaPrazos />}
+        {aba === 'idiomas' && <IdiomasPorPais />}
         {aba === 'indicadores' && u.setor && <Indicadores />}
         {aba === 'equipe' && u.setor === 'pmo' && <Equipe />}
       </main>
