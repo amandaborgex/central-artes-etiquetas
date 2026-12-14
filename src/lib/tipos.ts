@@ -215,6 +215,10 @@ export type Versao = {
 export type Produto = {
   key: string;
   nome: string;
+  /** Código do produto (planilha de portfólio). Ausente em produto novo sem código. */
+  codigo?: string | null;
+  /** Linha do produto (ex.: GENOMA, MIRRA). */
+  linha?: string;
   versoes: Versao[];
   fichas: FichaVersao[];
   comentarios: Comentario[];

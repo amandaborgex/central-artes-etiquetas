@@ -6,6 +6,8 @@ import { chaveProduto, PECAS_LISTA, type Peca, type Pedido, type Produto } from 
 export type ItemCatalogo = {
   key: string;
   nome: string;
+  codigo: string | null;
+  linha: string | null;
   /** Peças que o produto já tem na galeria (versões ativas). */
   naGaleria: Peca[];
   /** Solicitações do produto (abertas ou não). */
@@ -19,6 +21,8 @@ export function montarCatalogo(produtos: Produto[], pedidos: Pick<Pedido, 'produ
     m.set(p.key, {
       key: p.key,
       nome: p.nome,
+      codigo: p.codigo ?? null,
+      linha: p.linha ?? null,
       naGaleria: PECAS_LISTA.filter((x) => pecas.has(x)),
       pedidos: 0,
     });
@@ -27,6 +31,8 @@ export function montarCatalogo(produtos: Produto[], pedidos: Pick<Pedido, 'produ
     const item = m.get(p.produtoKey) ?? {
       key: p.produtoKey,
       nome: p.produto,
+      codigo: null,
+      linha: null,
       naGaleria: [],
       pedidos: 0,
     };
@@ -50,7 +56,7 @@ function palavras(nome: string): string[] {
 export function buscarNoCatalogo(cat: ItemCatalogo[], busca: string): ItemCatalogo[] {
   const termos = norm(busca).split(/\s+/).filter(Boolean);
   if (!termos.length) return cat;
-  return cat.filter((i) => termos.every((t) => norm(i.nome).includes(t)));
+  return cat.filter((i) => termos.every((t) => norm(`${i.nome} ${i.codigo ?? ''} ${i.linha ?? ''}`).includes(t)));
 }
 
 export function noCatalogo(cat: ItemCatalogo[], nome: string): ItemCatalogo | undefined {
@@ -66,12 +72,15 @@ export function parecidos(cat: ItemCatalogo[], nome: string): ItemCatalogo[] {
   const k = chaveProduto(nome);
   const a = palavras(nome);
   if (!k) return [];
-  return cat.filter((i) => {
-    if (i.key === k) return false;
-    if (k.length >= 4 && (i.key.includes(k) || k.includes(i.key))) return true;
+  const notas: { i: ItemCatalogo; nota: number }[] = [];
+  for (const i of cat) {
+    if (i.key === k) continue;
     const b = palavras(i.nome);
-    if (!a.length || !b.length) return false;
     const comuns = a.filter((w) => b.includes(w)).length;
-    return comuns / Math.min(a.length, b.length) >= 0.5;
-  });
+    // Nota: quanto das palavras dos dois nomes coincide (o mais parecido vem primeiro).
+    const nota = a.length && b.length ? comuns / Math.max(a.length, b.length) : 0;
+    const contido = k.length >= 4 && (i.key.includes(k) || k.includes(i.key));
+    if (contido || (a.length && b.length && comuns / Math.min(a.length, b.length) >= 0.5)) notas.push({ i, nota: contido ? 1 + nota : nota });
+  }
+  return notas.sort((x, y) => y.nota - x.nota || x.i.nome.localeCompare(y.i.nome, 'pt-BR')).map((x) => x.i);
 }

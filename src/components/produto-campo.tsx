@@ -7,14 +7,17 @@ import { useCentral } from './ui';
 
 function detalhe(i: ItemCatalogo): string {
   const partes: string[] = [];
+  if (i.codigo) partes.push(`código ${i.codigo}`);
+  if (i.linha) partes.push(i.linha);
   if (i.naGaleria.length) partes.push(`na galeria: ${i.naGaleria.map((x) => PECAS[x]).join(', ')}`);
   if (i.pedidos) partes.push(`${i.pedidos} ${i.pedidos === 1 ? 'solicitação' : 'solicitações'}`);
   return partes.join(' · ');
 }
 
 /**
- * Nome do produto escolhido da lista de produtos já cadastrados (pedido da PO, 2026-12-14).
- * Um nome fora da lista só vale com "É um produto novo" marcado; nomes parecidos aparecem antes.
+ * Produto da solicitação (pedido da PO, 2026-12-14): à esquerda, a lista dos produtos já cadastrados;
+ * ao lado, o espaço para cadastrar um produto novo, com aviso dos nomes parecidos.
+ * `novo` diz se `valor` veio do espaço de produto novo.
  */
 export function CampoProduto({
   valor,
@@ -29,119 +32,141 @@ export function CampoProduto({
 }) {
   const { estado } = useCentral();
   const cat = estado.catalogo;
+  const [busca, setBusca] = useState(novo ? '' : valor);
   const [aberto, setAberto] = useState(false);
   const [ativo, setAtivo] = useState(0);
   const id = useId();
-  const opcoes = buscarNoCatalogo(cat, valor).slice(0, 8);
-  const escolhido = noCatalogo(cat, valor);
-  const semelhantes = valor.trim() && !escolhido ? parecidos(cat, valor).slice(0, 5) : [];
+  const opcoes = buscarNoCatalogo(cat, busca).slice(0, 30);
+  const escolhido = !novo ? noCatalogo(cat, valor) : undefined;
+  const nomeNovo = novo ? valor : '';
+  const jaExiste = novo ? noCatalogo(cat, nomeNovo) : undefined;
+  const semelhantes = nomeNovo.trim() && !jaExiste ? parecidos(cat, nomeNovo).slice(0, 5) : [];
 
   function escolher(i: ItemCatalogo) {
-    aoMudar(i.nome);
+    setBusca(i.nome);
     aoMudarNovo(false);
+    aoMudar(i.nome);
     setAberto(false);
     setAtivo(0);
   }
 
   return (
-    <div className="campo multi">
-      <label htmlFor={id}>Nome do produto (obrigatório)</label>
-      <small id={`${id}-ajuda`}>Escolha na lista. Um mesmo produto reúne arte, rótulo e etiqueta: não cadastre o produto de novo para cada peça.</small>
-      <input
-        id={id}
-        type="text"
-        role="combobox"
-        autoComplete="off"
-        aria-expanded={aberto && opcoes.length > 0}
-        aria-controls={`${id}-lista`}
-        aria-autocomplete="list"
-        aria-activedescendant={aberto && opcoes[ativo] ? `${id}-op-${ativo}` : undefined}
-        aria-describedby={`${id}-ajuda ${id}-situacao`}
-        placeholder={cat.length ? 'Buscar produto…' : 'Nenhum produto cadastrado ainda'}
-        value={valor}
-        onChange={(e) => {
-          aoMudar(e.target.value);
-          aoMudarNovo(false);
-          setAberto(true);
-          setAtivo(0);
-        }}
-        onFocus={() => setAberto(true)}
-        onBlur={() => setTimeout(() => setAberto(false), 150)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
+    <div className="grade-2">
+      <div className="campo multi">
+        <label htmlFor={`${id}-busca`}>Produto cadastrado</label>
+        <small id={`${id}-ajuda`}>Busque pelo nome, código ou linha. Um mesmo produto reúne arte, rótulo e etiqueta.</small>
+        <input
+          id={`${id}-busca`}
+          type="text"
+          role="combobox"
+          autoComplete="off"
+          aria-expanded={aberto && opcoes.length > 0 && !escolhido}
+          aria-controls={`${id}-lista`}
+          aria-autocomplete="list"
+          aria-activedescendant={aberto && !escolhido && opcoes[ativo] ? `${id}-op-${ativo}` : undefined}
+          aria-describedby={`${id}-ajuda ${id}-escolhido`}
+          placeholder={cat.length ? 'Buscar produto…' : 'Nenhum produto cadastrado ainda'}
+          value={busca}
+          onChange={(e) => {
+            const t = e.target.value;
+            setBusca(t);
             setAberto(true);
-            setAtivo((a) => Math.min(a + 1, opcoes.length - 1));
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setAtivo((a) => Math.max(a - 1, 0));
-          } else if (e.key === 'Enter' && aberto && opcoes[ativo]) {
-            e.preventDefault();
-            escolher(opcoes[ativo]);
-          } else if (e.key === 'Escape' && aberto) {
-            e.stopPropagation();
-            setAberto(false);
-          }
-        }}
-      />
-      {aberto && opcoes.length > 0 && !(escolhido && opcoes.length === 1) && (
-        <ul className="multi-lista" id={`${id}-lista`} role="listbox" aria-label="Produtos cadastrados">
-          {opcoes.map((i, n) => (
-            <li
-              key={i.key}
-              id={`${id}-op-${n}`}
-              role="option"
-              aria-selected={n === ativo}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                escolher(i);
-              }}
-            >
-              {i.nome}
-              {detalhe(i) && <small className="ajuda">{detalhe(i)}</small>}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <div id={`${id}-situacao`} aria-live="polite">
-        {escolhido && (
-          <small>
-            Produto cadastrado
-            {detalhe(escolhido) ? ` (${detalhe(escolhido)})` : ''}.
-            {escolhido.naGaleria.length > 0 && ' A ficha técnica atual dele vem preenchida para o Marketing.'}
-          </small>
+            setAtivo(0);
+            const exato = noCatalogo(cat, t);
+            aoMudarNovo(false);
+            aoMudar(exato ? exato.nome : '');
+          }}
+          onFocus={() => setAberto(true)}
+          onBlur={() => setTimeout(() => setAberto(false), 150)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setAberto(true);
+              setAtivo((a) => Math.min(a + 1, opcoes.length - 1));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setAtivo((a) => Math.max(a - 1, 0));
+            } else if (e.key === 'Enter' && aberto && !escolhido && opcoes[ativo]) {
+              e.preventDefault();
+              escolher(opcoes[ativo]);
+            } else if (e.key === 'Escape' && aberto) {
+              e.stopPropagation();
+              setAberto(false);
+            }
+          }}
+        />
+        {aberto && opcoes.length > 0 && !escolhido && (
+          <ul className="multi-lista" id={`${id}-lista`} role="listbox" aria-label="Produtos cadastrados">
+            {opcoes.map((i, n) => (
+              <li
+                key={i.key}
+                id={`${id}-op-${n}`}
+                role="option"
+                aria-selected={n === ativo}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  escolher(i);
+                }}
+              >
+                {i.nome}
+                {detalhe(i) && <small className="ajuda">{detalhe(i)}</small>}
+              </li>
+            ))}
+          </ul>
         )}
-        {valor.trim() && !escolhido && (
-          <div className="alerta alerta-aviso" style={{ marginTop: 6 }}>
-            <strong>“{valor.trim()}” não está na lista de produtos.</strong>
-            {semelhantes.length > 0 && (
-              <div style={{ marginTop: 4 }}>
-                Parecidos já cadastrados:{' '}
-                {semelhantes.map((i, n) => (
-                  <span key={i.key}>
-                    {n > 0 && ', '}
-                    <button type="button" className="btn-link" onClick={() => escolher(i)}>
+        <div id={`${id}-escolhido`} aria-live="polite">
+          {escolhido && (
+            <small>
+              Escolhido{detalhe(escolhido) ? ` (${detalhe(escolhido)})` : ''}.
+              {escolhido.naGaleria.length > 0 && ' A ficha técnica atual dele vem preenchida para o Marketing.'}
+            </small>
+          )}
+          {!novo && busca.trim() && !escolhido && <small>Escolha um produto da lista. Se ele não existe, cadastre ao lado.</small>}
+        </div>
+      </div>
+
+      <div className="campo">
+        <label htmlFor={`${id}-novo`}>Ou cadastre um produto novo</label>
+        <small id={`${id}-novo-ajuda`}>Só se ele não estiver na lista. Use o nome completo, com o volume.</small>
+        <input
+          id={`${id}-novo`}
+          type="text"
+          autoComplete="off"
+          aria-describedby={`${id}-novo-ajuda ${id}-novo-situacao`}
+          placeholder="Ex.: GENOMA - SHAMPOO PRO-GENO 1L"
+          value={nomeNovo}
+          onChange={(e) => {
+            setBusca('');
+            aoMudarNovo(true);
+            aoMudar(e.target.value);
+          }}
+        />
+        <div id={`${id}-novo-situacao`} aria-live="polite">
+          {jaExiste && (
+            <div className="alerta alerta-aviso" style={{ marginTop: 6 }}>
+              Este produto já está cadastrado.{' '}
+              <button type="button" className="btn-link" onClick={() => escolher(jaExiste)}>
+                Usar “{jaExiste.nome}” da lista
+              </button>
+            </div>
+          )}
+          {semelhantes.length > 0 && (
+            <div className="alerta alerta-aviso" style={{ marginTop: 6 }}>
+              <strong>Confira se não é um destes, já cadastrados:</strong>
+              <ul style={{ margin: '0.3rem 0', padding: 0, listStyle: 'none', display: 'grid', gap: '0.25rem' }}>
+                {semelhantes.map((i) => (
+                  <li key={i.key}>
+                    <button type="button" className="btn-link" style={{ textAlign: 'left', display: 'block' }} onClick={() => escolher(i)}>
                       {i.nome}
                     </button>
-                  </span>
+                  </li>
                 ))}
-                . Se for um deles, escolha-o.
-              </div>
-            )}
-            <label
-              style={{
-                display: 'flex',
-                gap: '0.4rem',
-                alignItems: 'center',
-                marginTop: 6,
-                fontWeight: 400,
-              }}
-            >
-              <input type="checkbox" checked={novo} onChange={(e) => aoMudarNovo(e.target.checked)} /> É um produto novo: cadastrar “{valor.trim()}”
-            </label>
-          </div>
-        )}
+              </ul>
+              Se for um deles, clique nele. Se não, siga com o produto novo.
+            </div>
+          )}
+          {nomeNovo.trim() && !jaExiste && semelhantes.length === 0 && <small>Produto novo: entra na lista quando a solicitação for aberta.</small>}
+        </div>
       </div>
     </div>
   );

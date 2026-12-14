@@ -439,7 +439,7 @@ describe('produto escolhido da lista (catálogo)', () => {
     expect((await pedido(b.id)).produtoKey).toBe((await pedido(a.id)).produtoKey);
     // A lista vem para todos, mesmo quem não vê a solicitação, só com nome e contagem.
     const cat = (await S.estado(repo, ctx(MKT).user, agora)).catalogo;
-    expect(cat.filter((i) => i.nome === 'Sérum Brilho')).toEqual([{ key: 'serum-brilho', nome: 'Sérum Brilho', naGaleria: [], pedidos: 2 }]);
+    expect(cat.filter((i) => i.nome === 'Sérum Brilho')).toEqual([{ key: 'serum-brilho', nome: 'Sérum Brilho', codigo: null, linha: null, naGaleria: [], pedidos: 2 }]);
   });
   it('a lista mostra as peças que o produto já tem na galeria e acha nomes parecidos', async () => {
     const { montarCatalogo, parecidos, buscarNoCatalogo } = await import('@/lib/produtos');
@@ -451,5 +451,26 @@ describe('produto escolhido da lista (catálogo)', () => {
     expect(parecidos(cat, 'Omega Máscara Rótulo').map((i) => i.nome)).toEqual(['Máscara Ômega']);
     expect(parecidos(cat, 'Shampoo Liso')).toEqual([]);
     expect(buscarNoCatalogo(cat, 'omega masc').map((i) => i.nome)).toEqual(['Máscara Ômega']);
+  });
+});
+
+describe('produtos da planilha de portfólio', () => {
+  it('entram todos na lista, com código e linha, sem duplicar ao semear de novo', async () => {
+    const { semearProdutos } = await import('@/server/seed');
+    const { PRODUTOS_PLANILHA } = await import('@/lib/produtos-planilha');
+    await S.carregarArteAntiga(ctx(PMO), { produto: 'GENOMA - MASCARA PRO-GENO 200G UNICA', peca: 'rotulo', paises: [], arquivo: await arquivo(PMO, 'g.png', 'g') });
+    await semearProdutos(repo);
+    await semearProdutos(repo);
+    const cat = (await S.estado(repo, ctx(SOL).user, agora)).catalogo;
+    expect(cat.length).toBe(PRODUTOS_PLANILHA.length);
+    expect(PRODUTOS_PLANILHA.length).toBe(136);
+    const g = cat.find((i) => i.nome === 'GENOMA - MASCARA PRO-GENO 200G UNICA')!;
+    expect(g).toMatchObject({ codigo: '4000100007', linha: 'GENOMA', naGaleria: ['rotulo'] });
+    expect(cat.find((i) => i.nome === 'Gloss labial 6ml - MIRRA')).toMatchObject({ codigo: null, linha: 'MIRRA' });
+    // A galeria continua só com o que tem arte.
+    expect((await S.estado(repo, ctx(SOL).user, agora)).produtos.filter((p) => p.versoes.length > 0)).toHaveLength(1);
+    // Escolher da lista não pede "produto novo" e usa o nome cadastrado.
+    const { id } = await S.criarPedido(ctx(SOL), { produto: 'genoma - mascara pro-geno 200g unica', volumetria: 200, pecas: ['etiqueta'], dataDesejada: '2027-06-01' });
+    expect((await pedido(id)).produto).toBe('GENOMA - MASCARA PRO-GENO 200G UNICA');
   });
 });

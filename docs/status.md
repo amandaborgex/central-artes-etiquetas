@@ -118,17 +118,20 @@ Na aba Indicadores, acima das tabelas que já existiam:
 
 ## Produto escolhido da lista (pedido da PO, 2026-12-14)
 - **Objetivo:** evitar que o mesmo produto seja cadastrado várias vezes. Um produto reúne arte, rótulo e etiqueta; a peça se escolhe na solicitação, não no nome.
-- **Na "Nova solicitação",** o nome do produto é um campo de busca com a lista dos produtos já cadastrados:
-  - a lista junta os produtos da galeria e os que já têm solicitação, mesmo sem galeria;
-  - cada item mostra as peças que já estão na galeria e quantas solicitações tem.
-- **Nome fora da lista:**
-  - mostra "não está na lista de produtos", com os **parecidos** já cadastrados (palavras em comum, sem acento, ignorando volume como "250ml");
-  - só segue com **"É um produto novo"** marcado.
+- **Produtos da planilha:** os 136 produtos da planilha "PORTAFOLIO COMPLETO EXPORTAÇÃO" estão cadastrados, com código e linha:
+  - 105 da versão Brasil e 31 com código EU;
+  - os 5 marcados "novo" ou "??" na planilha ficam sem código;
+  - a lista está em `src/lib/produtos-planilha.ts` e entra pela semente (`semearProdutos`), também depois de "Reiniciar teste";
+  - um produto que já existe só ganha código e linha;
+  - eles não aparecem na Galeria enquanto não tiverem arte.
+- **Na "Nova solicitação",** o produto tem dois campos lado a lado:
+  - **"Produto cadastrado":** busca por nome, código ou linha na lista. A lista junta os produtos cadastrados e os que já têm solicitação. Cada item mostra código, linha, peças na galeria e número de solicitações.
+  - **"Ou cadastre um produto novo":** um nome livre. Ao digitar, aparecem os **parecidos** já cadastrados (palavras em comum, sem acento, ignorando o volume), do mais parecido para o menos. Um clique troca para o produto da lista.
 - **No servidor (`criarPedido`):**
-  - recusa um nome novo sem `produtoNovo`, com a mensagem "Escolha o produto na lista ou marque que é um produto novo.";
+  - recusa um nome fora da lista sem `produtoNovo`, com a mensagem "Escolha o produto na lista ou cadastre um produto novo.";
   - um nome que já existe (sem diferença de acento ou maiúsculas) usa sempre o nome cadastrado.
-- **Visibilidade:** a lista (`Estado.catalogo`) vai para todos, só com nome, peças na galeria e número de solicitações. Não abre as solicitações dos outros.
-- **Código:** `src/lib/produtos.ts` e `src/components/produto-campo.tsx`.
+- **Visibilidade:** a lista (`Estado.catalogo`) vai para todos, só com nome, código, linha, peças na galeria e número de solicitações. Não abre as solicitações dos outros.
+- **Código:** `src/lib/produtos.ts`, `src/lib/produtos-planilha.ts` e `src/components/produto-campo.tsx`.
 
 ## Decisões técnicas (registrar em ADR se o projeto seguir)
 - Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).

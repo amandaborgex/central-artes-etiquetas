@@ -47,8 +47,8 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
     setErro('');
-    if (!produto.trim()) return setErro('Informe o nome do produto.');
-    if (!noCadastro && !produtoNovo) return setErro('Escolha o produto na lista ou marque que é um produto novo.');
+    if (!produto.trim()) return setErro('Escolha o produto na lista ou cadastre um produto novo ao lado.');
+    if (!noCadastro && !produtoNovo) return setErro('Escolha o produto na lista ou cadastre um produto novo ao lado.');
     if (!(Number(volumetria.replace(',', '.')) > 0)) return setErro('Informe a volumetria em ml.');
     if (!pecas.length) return setErro('Escolha pelo menos uma peça.');
     if (podeExportar && exportacao === null) return setErro('Responda se é para exportação.');
@@ -89,9 +89,7 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
       <h1>Nova solicitação</h1>
       <p className="ajuda">Para mudar uma arte que já está na galeria, use “Alteração da arte” na tela do produto.</p>
 
-      <div style={{ maxWidth: 600 }}>
-        <CampoProduto valor={produto} aoMudar={setProduto} novo={produtoNovo} aoMudarNovo={setProdutoNovo} />
-      </div>
+      <CampoProduto valor={produto} aoMudar={setProduto} novo={produtoNovo} aoMudarNovo={setProdutoNovo} />
       <div className="grade-2">
         <div className="campo">
           <label htmlFor="n-vol">Volumetria em ml (obrigatório)</label>

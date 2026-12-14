@@ -278,7 +278,7 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
   // O produto vem da lista (catálogo). Nome que não está nela só entra marcado como produto novo,
   // para o mesmo produto não ser cadastrado várias vezes (pedido da PO, 2026-12-14).
   const anterior = existente ? null : (await ctx.repo.list<Pedido>('pedido')).find((x) => x.produtoKey === key);
-  exigir(existente || anterior || e.produtoNovo === true, 'Escolha o produto na lista ou marque que é um produto novo.');
+  exigir(existente || anterior || e.produtoNovo === true, 'Escolha o produto na lista ou cadastre um produto novo.');
   const ultimaFicha = existente?.fichas.at(-1);
   const fichaBase: Campos = ultimaFicha ? { ...ultimaFicha.campos } : { nome: produto, volume: `${String(volumetria).replace('.', ',')} ml` };
 
