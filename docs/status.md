@@ -145,9 +145,8 @@ Na aba Indicadores, acima das tabelas que já existiam:
 - **Para ligar o ERP real:** implementar a interface `Erp` (`buscarPorCodigo`) em `src/lib/erp.ts` e passá-la em `ctx.erp` (rota `/api/acao`). Telas e regras não mudam. `[a confirmar: qual ERP, forma de acesso (API ou banco) e quem libera]`
 - **Código:** `src/lib/erp.ts`, `consultarErp` em `src/lib/servico.ts` e `src/components/nova.tsx`.
 
-## Nome do setor e BPMN do fluxo (pedidos da PO, 2026-12-15)
+## Nome do setor (pedido da PO, 2026-12-15)
 - O setor "Laboratório de CQ" passou a se chamar **"Laboratório"** em todo o app (setor, etapa, pré-arte e histórico). Os registros já gravados no histórico de pedidos antigos mantêm o texto da época.
-- **BPMN do fluxo como está no sistema:** `docs/fluxo-bpmn.html` (abre no navegador). Raias por setor, decisões, ajustes, NC do Laboratório com conectores A/B/C e notas por etapa. Serve para comparar com o processo atual. `[a confirmar: BPMN do processo atual, para a comparação lado a lado]`
 
 ## Decisões técnicas (registrar em ADR se o projeto seguir)
 - Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).
