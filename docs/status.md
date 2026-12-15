@@ -96,7 +96,7 @@ Na aba Indicadores, acima das tabelas que já existiam:
 
 ## Pré-arte como formulário por setor (decisão da PO, 2026-12-10)
 - A pré-arte deixou de ser imagem: hoje ela é uma planilha Excel em que cada setor põe o que é de sua responsabilidade. Na Central virou um **formulário, como a ficha técnica, com uma parte por setor**. Objetivo da PO: a arte sair certa e sem vários ajustes.
-- **Partes:** Comercial, Marketing, Laboratório de CQ, Regulatório e Suprimentos (`src/lib/prearte.ts`).
+- **Partes:** Comercial, Marketing, Laboratório, Regulatório e Suprimentos (`src/lib/prearte.ts`).
   - Campos e obrigatórios montados sem a planilha, todos `[a confirmar com a planilha Excel usada hoje]`.
 - **Regras:**
   - Cada setor edita só a sua parte; o servidor ignora campos de outro setor. Cada vez que salva, gera uma nova versão.
@@ -144,6 +144,10 @@ Na aba Indicadores, acima das tabelas que já existiam:
   - a medida é lida do nome: 500ML; 1L vira 1000 ml; 250G; 1KG vira 1000 g.
 - **Para ligar o ERP real:** implementar a interface `Erp` (`buscarPorCodigo`) em `src/lib/erp.ts` e passá-la em `ctx.erp` (rota `/api/acao`). Telas e regras não mudam. `[a confirmar: qual ERP, forma de acesso (API ou banco) e quem libera]`
 - **Código:** `src/lib/erp.ts`, `consultarErp` em `src/lib/servico.ts` e `src/components/nova.tsx`.
+
+## Nome do setor e BPMN do fluxo (pedidos da PO, 2026-12-15)
+- O setor "Laboratório de CQ" passou a se chamar **"Laboratório"** em todo o app (setor, etapa, pré-arte e histórico). Os registros já gravados no histórico de pedidos antigos mantêm o texto da época.
+- **BPMN do fluxo como está no sistema:** `docs/fluxo-bpmn.html` (abre no navegador). Raias por setor, decisões, ajustes, NC do Laboratório com conectores A/B/C e notas por etapa. Serve para comparar com o processo atual. `[a confirmar: BPMN do processo atual, para a comparação lado a lado]`
 
 ## Decisões técnicas (registrar em ADR se o projeto seguir)
 - Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).

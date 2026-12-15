@@ -98,7 +98,7 @@ describe('roteiro de aceite (seção 15)', () => {
     await expect(S.regPreArte(ctx(REG), { id, decisao: 'aprovar' })).rejects.toThrow('não vale na etapa');
     // Pré-arte: cada setor preenche a sua parte; o envio ao Regulatório exige todas completas.
     expect((await repo.list<Aviso>('aviso')).some((a) => a.titulo === 'Pré-arte para preencher: Máscara Ômega' && a.setores.includes('comercial'))).toBe(true);
-    await expect(S.enviarRegulatorio(ctx(MKT), { id })).rejects.toThrow('Falta a pré-arte de: Comercial, Marketing, Laboratório de CQ, Regulatório, Suprimentos');
+    await expect(S.enviarRegulatorio(ctx(MKT), { id })).rejects.toThrow('Falta a pré-arte de: Comercial, Marketing, Laboratório, Regulatório, Suprimentos');
     await expect(S.salvarPreArte(ctx(PCP), { id, campos: { publico: 'x' } })).rejects.toThrow('Só Comercial');
     await expect(S.salvarPreArte(ctx(SOL), { id, campos: { publico: 'x' } })).rejects.toThrow('Só Comercial');
     // Campo de outro setor é ignorado: o Comercial não grava o INCI do Laboratório.

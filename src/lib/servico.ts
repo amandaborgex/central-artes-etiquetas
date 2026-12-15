@@ -454,7 +454,7 @@ export async function enviarRegulatorio(ctx: Ctx, e: Record<string, unknown>) {
 export async function salvarPreArte(ctx: Ctx, e: Record<string, unknown>) {
   const p = await carregarPedido(ctx, e.id);
   const secao = secaoDoSetor(ctx.user.setor);
-  exigir(secao, 'Só Comercial, Marketing, Laboratório de CQ, Regulatório e Suprimentos preenchem a pré-arte.');
+  exigir(secao, 'Só Comercial, Marketing, Laboratório, Regulatório e Suprimentos preenchem a pré-arte.');
   exigir(preArteEditavel(p), 'A pré-arte só pode ser preenchida nas etapas de pré-arte, antes de a arte chegar.');
   const campos = limparParte(secao, e.campos);
   exigir(Object.keys(campos).length > 0, 'Preencha pelo menos um campo.');
@@ -720,7 +720,7 @@ export async function laboratorio(ctx: Ctx, e: Record<string, unknown>) {
   const d = decisao(e, ['aprovar', 'reprovar']);
   const cfg = await lerConfig(ctx.repo);
   if (d === 'aprovar') {
-    hist(p, ctx, 'Laboratório de CQ aprovou as etiquetas', texto(e.descricao, 2000) || undefined);
+    hist(p, ctx, 'Laboratório aprovou as etiquetas', texto(e.descricao, 2000) || undefined);
     entrarEtapa(p, 'concluido', ctx, cfg);
   } else {
     const nc = (e.nc ?? {}) as Record<string, unknown>;
@@ -853,7 +853,7 @@ export function faseValidade(d: DocProduto, agora: number): FaseValidade | null 
 /**
  * Aviso automático de validade (CLV, MSDS ou dossiê com validade): uma vez quando faltam até
  * 60 dias e outra quando vence. Vai como aviso na Central e por e-mail ao Regulatório,
- * ao Laboratório de CQ e ao PMO. Devolve quantos avisos criou.
+ * ao Laboratório e ao PMO. Devolve quantos avisos criou.
  */
 export async function verificarValidades(ctx: Ctx): Promise<number> {
   let criados = 0;

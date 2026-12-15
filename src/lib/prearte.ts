@@ -36,7 +36,7 @@ export const SECOES_PREARTE: SecaoPreArte[] = [
   },
   {
     setor: 'laboratorio',
-    titulo: 'Laboratório de CQ',
+    titulo: 'Laboratório',
     ajuda: 'Dados técnicos da fórmula que vão na embalagem.',
     campos: [
       { k: 'inci', rotulo: 'Composição (INCI)', tipo: 'longo', obrigatorio: true },

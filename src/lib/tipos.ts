@@ -7,7 +7,7 @@ export const SETORES: Record<Setor, string> = {
   marketing: 'Marketing',
   regulatorio: 'Regulatório',
   suprimentos: 'Suprimentos',
-  laboratorio: 'Laboratório de CQ',
+  laboratorio: 'Laboratório',
   pmo: 'PMO',
   pcp: 'PCP',
   comercial: 'Comercial',
@@ -47,7 +47,7 @@ export const ETAPAS: Record<EtapaId, { nome: string; setor: Setor | null }> = {
   sauana: { nome: 'Aprovação da Sauana', setor: 'marketing' },
   reg_final: { nome: 'Reg. arte final', setor: 'regulatorio' },
   suprimentos: { nome: 'Suprimentos', setor: 'suprimentos' },
-  laboratorio: { nome: 'Laboratório de CQ', setor: 'laboratorio' },
+  laboratorio: { nome: 'Laboratório', setor: 'laboratorio' },
   concluido: { nome: 'Concluído', setor: null },
 };
 /** Etapas com prazo (todas menos "concluído"), na ordem do fluxo. */
