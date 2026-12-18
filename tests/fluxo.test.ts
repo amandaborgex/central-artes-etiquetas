@@ -8,7 +8,6 @@ import { RepoMemoria, type ArquivoMeta } from '@/lib/repo';
 import * as S from '@/lib/servico';
 import type { Aviso, Pedido, Pessoa, Produto } from '@/lib/tipos';
 import { PESSOAS_TESTE } from '@/server/seed';
-import { SECOES_PREARTE } from '@/lib/prearte';
 
 const br = (s: string) => Date.parse(`${s}-03:00`);
 let repo: RepoMemoria;
@@ -38,16 +37,6 @@ async function arquivo(por: string, nome: string, conteudo: string, tipo = 'imag
 }
 const pedido = (id: string) => repo.get<Pedido>('pedido', id) as Promise<Pedido>;
 const produto = (k: string) => repo.get<Produto>('produto', k) as Promise<Produto>;
-const QUEM_PREENCHE: Record<string, string> = { comercial: COM, marketing: MKT, laboratorio: LAB, regulatorio: REG, suprimentos: SUP };
-/** Cada setor preenche os obrigatórios da sua parte da pré-arte. */
-async function preencherPreArte(id: string) {
-  for (const s of SECOES_PREARTE) {
-    const campos: Record<string, string | string[]> = {};
-    for (const c of s.campos.filter((x) => x.obrigatorio)) campos[c.k] = c.tipo === 'multi' ? [c.opcoes![0]!] : c.tipo === 'simnao' ? 'sim' : `${c.rotulo} ok`;
-    await S.salvarPreArte(ctx(QUEM_PREENCHE[s.setor]!), { id, campos });
-  }
-}
-
 beforeEach(async () => {
   repo = new RepoMemoria();
   correio = new CorreioTeste();
@@ -86,67 +75,56 @@ describe('roteiro de aceite (seção 15)', () => {
     await expect(S.comentar(ctx(SOL), { id: outro.id, texto: 'oi' })).rejects.toThrow('não encontrada');
     expect((await S.estado(repo, ctx(PCP).user, agora)).pedidos).toHaveLength(2);
 
-    // 3. Marketing salva a ficha com pré-arte e envia; Regulatório não edita a ficha.
-    await expect(S.enviarRegulatorio(ctx(MKT), { id })).rejects.toThrow('Salve a ficha');
+    // 3. Começa na Criação das peças (sem pré-arte). Produto sem código: a ficha não vem do sistema de fichas.
+    p = await pedido(id);
+    expect(p.etapa).toBe('criacao');
+    expect(p.plano).toEqual(['criacao', 'reg_final', 'suprimentos', 'laboratorio', 'concluido']);
+    expect(p.historico.some((h) => h.acao === 'Ficha técnica não encontrada')).toBe(true);
+    // Aprovação da Sauana: só um aviso ao Marketing, sem travar o fluxo.
+    const lembretes = async () => (await repo.list<Aviso>('aviso')).filter((a) => a.titulo === 'Aprovação da Sauana: Máscara Ômega' && a.setores.includes('marketing')).length;
+    expect(await lembretes()).toBe(1);
     await S.assumir(ctx(MKT), { id });
-    const pre = await arquivo(MKT, 'pre-arte.png', 'pre');
+    const pre = await arquivo(MKT, 'referencia.png', 'pre');
     await S.salvarFicha(ctx(MKT), { id, campos: { nome: 'Máscara Ômega', volume: '250,5 ml', marca: 'Ybera', campoInventado: 'x' }, anexos: [pre] });
     p = await pedido(id);
     expect(p.fichas[0]).toMatchObject({ v: 1, pedido: p.codigo });
     expect(p.fichas[0]!.campos).not.toHaveProperty('campoInventado');
     await expect(S.salvarFicha(ctx(REG), { id, campos: { nome: 'Outro' } })).rejects.toThrow('Só o Marketing altera a ficha técnica');
-    await expect(S.regPreArte(ctx(REG), { id, decisao: 'aprovar' })).rejects.toThrow('não vale na etapa');
-    // Pré-arte: cada setor preenche a sua parte; o envio ao Regulatório exige todas completas.
-    expect((await repo.list<Aviso>('aviso')).some((a) => a.titulo === 'Pré-arte para preencher: Máscara Ômega' && a.setores.includes('comercial'))).toBe(true);
-    await expect(S.enviarRegulatorio(ctx(MKT), { id })).rejects.toThrow('Falta a pré-arte de: Comercial, Marketing, Laboratório, Regulatório, Suprimentos');
-    await expect(S.salvarPreArte(ctx(PCP), { id, campos: { publico: 'x' } })).rejects.toThrow('Só Comercial');
-    await expect(S.salvarPreArte(ctx(SOL), { id, campos: { publico: 'x' } })).rejects.toThrow('Só Comercial');
-    // Campo de outro setor é ignorado: o Comercial não grava o INCI do Laboratório.
-    const parcial = await S.salvarPreArte(ctx(COM), { id, campos: { publico: 'Profissionais', inci: 'Aqua' } });
-    expect(parcial.faltam).toEqual(['Canal de venda', 'Idiomas da embalagem']);
-    expect((await pedido(id)).preArte!.comercial![0]!.campos).toEqual({ publico: 'Profissionais' });
-    await preencherPreArte(id);
-    p = await pedido(id);
-    expect(p.preArte!.comercial).toHaveLength(2); // versões guardadas
-    expect(p.historico.some((h) => h.acao === 'Pré-arte completa: todos os setores preencheram a sua parte')).toBe(true);
-    await S.enviarRegulatorio(ctx(MKT), { id });
+    await expect(S.regFinal(ctx(REG), { id, decisao: 'aprovar' })).rejects.toThrow('não vale na etapa');
     expect((await produto('mascara-omega')).fichas.at(-1)!.pedido).toBe(p.codigo);
-    // Antes da arte chegar, a pré-arte pode ser baixada (mesmo já copiada para a ficha do produto).
+    // Antes da arte chegar, os anexos de referência podem ser baixados.
     const { decidirArquivo: decidir, preArteInativa } = await import('@/lib/acesso-arquivo');
     const metaPre = (await repo.get<ArquivoMeta>('arquivo', pre))!;
     expect(await decidir(repo, ctx(REG).user, metaPre, true)).toEqual({ ok: true });
 
-    // 4. Regulatório aprova; Marketing não envia sem todas as peças; comparações por IA aparecem.
-    await expect(S.regPreArte(ctx(MKT), { id, decisao: 'aprovar' })).rejects.toThrow('Só Regulatório');
-    await S.regPreArte(ctx(REG), { id, decisao: 'aprovar' });
+    // 4. Marketing não envia sem todas as peças; envia sem passar pela Sauana; comparações por IA aparecem.
     await S.anexarPeca(ctx(MKT), { id, peca: 'rotulo', arquivo: await arquivo(MKT, 'rotulo-v1.png', 'r1') });
-    // A arte chegou: a pré-arte fica travada.
-    await expect(S.salvarPreArte(ctx(COM), { id, campos: { publico: 'Outro' } })).rejects.toThrow('antes de a arte chegar');
-    // A arte chegou: a pré-arte fica inativa para baixar, mas continua visível na tela.
+    // A arte chegou: os anexos de referência ficam inativos para baixar, mas visíveis na tela.
     expect(await decidir(repo, ctx(REG).user, metaPre, true)).toMatchObject({ ok: false, status: 403 });
     expect(await decidir(repo, ctx(REG).user, metaPre, false)).toEqual({ ok: true });
     expect(preArteInativa(await repo.list<Pedido>('pedido'), await repo.list<Produto>('produto'), pre)).toBe(true);
-    expect((await pedido(id)).historico.some((h) => h.acao === 'Pré-arte inativa para baixar: a arte chegou')).toBe(true);
-    await expect(S.enviarSauana(ctx(MKT), { id })).rejects.toThrow('Etiqueta');
+    await expect(S.enviarRegFinal(ctx(MKT), { id })).rejects.toThrow('Etiqueta');
+    await expect(S.enviarRegFinal(ctx(REG), { id })).rejects.toThrow('Só Marketing');
     await S.anexarPeca(ctx(MKT), { id, peca: 'etiqueta', arquivo: await arquivo(MKT, 'etq-v1.png', 'e1') });
-    await S.enviarSauana(ctx(MKT), { id });
+    await S.enviarRegFinal(ctx(MKT), { id });
     p = await pedido(id);
-    expect(p.etapa).toBe('sauana');
+    expect(p.etapa).toBe('reg_final');
     expect(p.comparativos.filter((c) => c.tipo === 'prearte')).toHaveLength(2);
     // a etiqueta já tem versão na galeria (Lituânia + Polônia): comparativo de versões automático
     expect(p.comparativos.find((c) => c.tipo === 'versoes' && c.peca === 'etiqueta')?.de).toBe('Etiqueta v1 da galeria');
 
-    // 5. Sauana pede ajuste (descrição obrigatória); Marketing reenvia; comparativo de versões aparece.
-    await expect(S.sauana(ctx(SAU), { id, decisao: 'ajuste' })).rejects.toThrow('Descreva');
-    await S.sauana(ctx(SAU), { id, decisao: 'ajuste', descricao: 'Aumentar a fonte' });
+    // 5. Regulatório pede ajuste (descrição obrigatória): volta à Criação com novo lembrete; comparativo de versões aparece.
+    await expect(S.regFinal(ctx(MKT), { id, decisao: 'aprovar' })).rejects.toThrow('Só Regulatório');
+    await expect(S.regFinal(ctx(REG), { id, decisao: 'ajuste' })).rejects.toThrow('Descreva');
+    await S.regFinal(ctx(REG), { id, decisao: 'ajuste', descricao: 'Aumentar a fonte' });
     p = await pedido(id);
     expect(p.etapa).toBe('criacao');
     expect(p.ajustes).toBe(1);
+    expect(await lembretes()).toBe(2);
     await S.anexarPeca(ctx(MKT), { id, peca: 'rotulo', arquivo: await arquivo(MKT, 'rotulo-v2.png', 'r2') });
-    await S.enviarSauana(ctx(MKT), { id });
+    await S.enviarRegFinal(ctx(MKT), { id });
     p = await pedido(id);
     expect(p.comparativos.find((c) => c.tipo === 'versoes' && c.peca === 'rotulo')).toMatchObject({ de: 'Rótulo v1 do pedido', para: 'Rótulo v2 do pedido' });
-    await S.sauana(ctx(SAU), { id, decisao: 'aprovar' });
 
     // 6. Regulatório aprova a arte final: novas versões na galeria, Regulatório como revisor.
     await S.regFinal(ctx(REG), { id, decisao: 'aprovar' });
@@ -192,8 +170,8 @@ describe('roteiro de aceite (seção 15)', () => {
     expect((await S.estado(repo, ctx(REG).user, agora)).emails).toHaveLength(0);
     const pa = await pedido(alt.id);
     expect(pa.etapa).toBe('criacao');
-    expect(pa.plano).toEqual(['criacao', 'sauana', 'reg_final', 'suprimentos', 'laboratorio', 'concluido']);
-    expect(pa.fichas).toHaveLength(1); // a ficha atual do produto já vem no pedido
+    expect(pa.plano).toEqual(['criacao', 'reg_final', 'suprimentos', 'laboratorio', 'concluido']);
+    expect(pa.fichas).toHaveLength(1); // produto sem código: vale a última ficha do produto
     await expect(S.voltar(ctx(MKT), { id: alt.id, para: 'prearte', justificativa: 'x' })).rejects.toThrow('anterior');
     expect(pa.paises).toEqual(['Lituânia', 'Polônia']);
     expect(pa.fichaBase).toMatchObject({ marca: 'Ybera' });
@@ -206,14 +184,14 @@ describe('roteiro de aceite (seção 15)', () => {
     const cfg = await S.lerConfig(repo);
     const antes = leadTime(cfg, agora).find((l) => l.prio === 'baixa')!.semEtiqueta.fim;
     const etapas = structuredClone(cfg.etapas);
-    etapas.prearte.baixa = { v: 20, u: 'du' };
+    etapas.criacao.baixa = { v: 40, u: 'du' };
     await expect(S.salvarPrazos(ctx(REG), { etapas })).rejects.toThrow('Só o PMO');
     await S.salvarPrazos(ctx(PMO), { etapas });
     const cfg2 = await S.lerConfig(repo);
     expect(cfg2.por).toBe(PMO);
     expect(leadTime(cfg2, agora).find((l) => l.prio === 'baixa')!.semEtiqueta.fim).toBeGreaterThan(antes);
     const novo = await S.criarPedido(ctx(SOL), { produtoNovo: true, produto: 'Shampoo', volumetria: 300, pecas: ['arte'], dataDesejada: '2028-06-01' });
-    expect((await pedido(novo.id)).prazoU).toEqual({ v: 20, u: 'du' });
+    expect((await pedido(novo.id)).prazoU).toEqual({ v: 40, u: 'du' });
   });
 
   it('PCP e solicitante não agem nas etapas; avisos podem ser dispensados por pessoa', async () => {
@@ -239,13 +217,9 @@ describe('roteiro de aceite (seção 15)', () => {
   it('suprimentos "não precisa de compra" conclui; o indicador AS conta etapas atrasadas', async () => {
     const { id } = await S.criarPedido(ctx(SOL), { produtoNovo: true, produto: 'Creme', volumetria: 200, pecas: ['arte'], dataDesejada: '2026-12-20' });
     await S.salvarFicha(ctx(MKT), { id, campos: { nome: 'Creme' } });
-    await preencherPreArte(id);
-    agora = br('2026-12-21T09:00:00'); // muito depois do prazo de 2 dias úteis
-    await S.enviarRegulatorio(ctx(MKT), { id });
-    await S.regPreArte(ctx(REG), { id, decisao: 'aprovar' });
+    agora = br('2026-12-21T09:00:00'); // muito depois do prazo
     await S.anexarPeca(ctx(MKT), { id, peca: 'arte', arquivo: await arquivo(MKT, 'a.png', 'a') });
-    await S.enviarSauana(ctx(MKT), { id });
-    await S.sauana(ctx(SAU), { id, decisao: 'aprovar' });
+    await S.enviarRegFinal(ctx(MKT), { id });
     await S.regFinal(ctx(REG), { id, decisao: 'aprovar' });
     await S.suprimentos(ctx(SUP), { id, decisao: 'sem_compra' });
     const p = await pedido(id);
@@ -499,5 +473,37 @@ describe('volumetria do ERP (simulado)', () => {
     expect((await pedido(igual.id)).historico.some((h) => h.acao === 'Volumetria diferente do ERP')).toBe(false);
     const dif = await S.criarPedido(ctx(SOL), { ...base, volumetria: 250 });
     expect((await pedido(dif.id)).historico.find((h) => h.acao === 'Volumetria diferente do ERP')!.obs).toBe('ERP (simulado): 500 ml. Informada: 250.');
+  });
+});
+
+describe('ficha técnica vinda de outro sistema (simulado)', () => {
+  it('chega preenchida pelo código do produto, na solicitação e na alteração', async () => {
+    const { semearProdutos } = await import('@/server/seed');
+    await semearProdutos(repo);
+    const { id } = await S.criarPedido(ctx(SOL), { produto: 'GENOMA - SHAMPOO PRO-GENO 500ML UNICA', volumetria: 500, pecas: ['arte'], dataDesejada: '2027-06-01' });
+    const p = await pedido(id);
+    expect(p.etapa).toBe('criacao');
+    expect(p.fichas).toHaveLength(1);
+    expect(p.fichas[0]).toMatchObject({ v: 1, origem: 'Sistema de fichas técnicas (simulado)', campos: { nome: 'GENOMA - SHAMPOO PRO-GENO 500ML UNICA', linha: 'GENOMA', volume: '500 ml' } });
+    expect(p.historico.some((h) => h.acao === 'Ficha técnica preenchida pelo Sistema de fichas técnicas (simulado)')).toBe(true);
+    const prod = await produto(p.produtoKey);
+    expect(prod.fichas).toHaveLength(1);
+    // O Marketing ainda pode salvar uma versão nova.
+    await S.salvarFicha(ctx(MKT), { id, campos: { ...p.fichas[0]!.campos, marca: 'Ybera' } });
+    expect((await pedido(id)).fichas).toHaveLength(2);
+    // Produto novo: sem ficha no sistema, o Marketing preenche.
+    const novo = await S.criarPedido(ctx(SOL), { produtoNovo: true, produto: 'Sérum Novo', volumetria: 30, pecas: ['arte'], dataDesejada: '2027-06-01' });
+    expect((await pedido(novo.id)).fichas).toHaveLength(0);
+  });
+
+  it('pedidos parados em etapas que saíram do fluxo vão para a Criação das peças', async () => {
+    const { id } = await S.criarPedido(ctx(SOL), { produtoNovo: true, produto: 'Antigo', volumetria: 60, pecas: ['etiqueta'], dataDesejada: '2027-12-31' });
+    const velho = await pedido(id);
+    await repo.put('pedido', id, { ...velho, etapa: 'reg_prearte', plano: ['prearte', 'reg_prearte', 'criacao', 'sauana', 'reg_final', 'suprimentos', 'laboratorio', 'concluido'] });
+    expect(await S.migrarEtapasAntigas(repo, agora)).toBe(1);
+    const p = await pedido(id);
+    expect(p.etapa).toBe('criacao');
+    expect(p.plano).toEqual(['criacao', 'reg_final', 'suprimentos', 'laboratorio', 'concluido']);
+    expect(await S.migrarEtapasAntigas(repo, agora)).toBe(0);
   });
 });

@@ -59,6 +59,7 @@ export function FichaTecnica({ p, aoVer }: { p: Pedido; aoVer: (a: Arq) => void 
       </div>
       <p className="quando">
         {atual ? `Versão ${atual.v} · ${fmtDataHora(atual.em)} · ${atual.nome} · Solicitação ${atual.pedido}` : `Ainda não salva · Solicitação ${p.codigo}`}
+        {atual?.origem && <span className="chip" style={{ marginLeft: 8 }}>Preenchida pelo {atual.origem}</span>}
       </p>
       {!podeEditar && <p className="alerta alerta-info">Só o Marketing altera a ficha técnica.</p>}
 
@@ -78,7 +79,7 @@ export function FichaTecnica({ p, aoVer }: { p: Pedido; aoVer: (a: Arq) => void 
         <FichaLeitura f={atual} aoVer={aoVer} />
       ) : (
         <p className="ajuda">
-          {p.fichaBase && Object.keys(p.fichaBase).length > 2 ? 'Há uma ficha anterior do produto pronta para o Marketing revisar e salvar.' : 'O Marketing preenche a ficha na etapa de pré-arte.'}
+          {p.fichaBase && Object.keys(p.fichaBase).length > 2 ? 'Há uma ficha anterior do produto pronta para o Marketing revisar e salvar.' : 'O sistema de fichas não tem a ficha deste produto: o Marketing preenche aqui.'}
         </p>
       )}
 
@@ -161,8 +162,8 @@ function FormFicha({
         </fieldset>
       ))}
       <fieldset>
-        <legend>Anexos da pré-arte e imagem 3D</legend>
-        <EnviarArquivos rotulo="Anexos da pré-arte" ajuda="Esboço, referência, texto…" valor={anexos} aoMudar={setAnexos} />
+        <legend>Anexos de referência e imagem 3D</legend>
+        <EnviarArquivos rotulo="Anexos de referência" ajuda="Esboço, referência, texto…" valor={anexos} aoMudar={setAnexos} />
         <EnviarArquivos rotulo="Imagem 3D" multiplo={false} aceita="image/*" valor={img} aoMudar={setImg} />
       </fieldset>
       {children}
@@ -189,11 +190,11 @@ export function FichaLeitura({ f, aoVer }: { f: FichaVersao; aoVer: (a: Arq) => 
       ))}
       {f.anexos.length > 0 && (
         <ListaArquivos
-          titulo="Anexos da pré-arte"
+          titulo="Anexos de referência"
           arqs={f.anexos}
           aoVer={aoVer}
           inativos={new Set(f.anexos.filter((a) => preArteInativa(estado.pedidos, estado.produtos, a.id)).map((a) => a.id))}
-          motivo="A arte já chegou: a pré-arte fica só para consulta na tela."
+          motivo="A arte já chegou: os anexos de referência ficam só para consulta na tela."
         />
       )}
       {f.img && (

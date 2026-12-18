@@ -121,7 +121,7 @@ export function DetalhePedido({ id, aoFechar }: { id: string; aoFechar: () => vo
 
       <AcoesEtapa p={p} ehDono={ehDono} />
 
-      <PreArtePedido p={p} />
+      {p.preArte && <PreArtePedido p={p} />}
 
       <FichaTecnica p={p} aoVer={setVer} />
 
@@ -226,7 +226,6 @@ function AcoesEtapa({ p, ehDono }: { p: Pedido; ehDono: boolean }) {
   const { estado } = useCentral();
   const { erro, ocupado, rodar } = useEnviar();
   const [texto, setTexto] = useState('');
-  const [preArte, setPreArte] = useState<Arq[]>([]);
   const [voltarPara, setVoltarPara] = useState<EtapaId | ''>('');
   const [justificativa, setJustificativa] = useState('');
   const [nc, setNc] = useState<{ setor: string; gravidade: Gravidade | ''; descricao: string }>({ setor: '', gravidade: '', descricao: '' });
@@ -262,30 +261,7 @@ function AcoesEtapa({ p, ehDono }: { p: Pedido; ehDono: boolean }) {
         </p>
       )}
 
-      {p.etapa === 'prearte' && (
-        <>
-          <p className="ajuda">Antes de enviar: todas as partes da pré-arte completas (cada setor preenche a sua) e a ficha técnica salva. Referências visuais podem ir junto.</p>
-          <EnviarArquivos rotulo="Anexar referências ao enviar (opcional)" valor={preArte} aoMudar={setPreArte} />
-          <Texto id="obs-pre" rotulo="Observação (opcional)" valor={texto} aoMudar={setTexto} />
-          <button
-            className="btn btn-primario"
-            disabled={ocupado}
-            onClick={() =>
-              rodar('enviarRegulatorio', { id: p.id, preArte: preArte.map((a) => a.id), obs: texto }, 'Enviada ao Regulatório.').then((r) => {
-                if (r) {
-                  setPreArte([]);
-                  setTexto('');
-                }
-              })
-            }
-          >
-            Enviar ao Regulatório
-          </button>
-          {p.fichas.length === 0 && <p className="ajuda">O envio só é liberado depois de salvar a ficha ao menos uma vez.</p>}
-        </>
-      )}
-
-      {(p.etapa === 'reg_prearte' || p.etapa === 'sauana' || p.etapa === 'reg_final') && (
+      {p.etapa === 'reg_final' && (
         <>
           <Texto id="dec" rotulo="Descrição (obrigatória para pedir ajuste)" valor={texto} aoMudar={setTexto} />
           <div className="linha">
@@ -293,29 +269,21 @@ function AcoesEtapa({ p, ehDono }: { p: Pedido; ehDono: boolean }) {
               className="btn btn-ok"
               disabled={ocupado}
               onClick={() =>
-                decidir(
-                  p.etapa === 'reg_prearte' ? 'regPreArte' : p.etapa === 'sauana' ? 'sauana' : 'regFinal',
-                  'aprovar',
-                  p.etapa === 'reg_final' ? 'Arte final aprovada: peças publicadas na galeria.' : 'Aprovado.',
-                )
+decidir('regFinal', 'aprovar', 'Arte final aprovada: peças publicadas na galeria.')
               }
             >
-              {p.etapa === 'reg_final' ? 'Aprovar arte final' : 'Aprovar'}
+              Aprovar arte final
             </button>
             <button
               className="btn btn-perigo"
               disabled={ocupado}
-              onClick={() => decidir(p.etapa === 'reg_prearte' ? 'regPreArte' : p.etapa === 'sauana' ? 'sauana' : 'regFinal', 'ajuste', 'Ajuste pedido.', true)}
+              onClick={() => decidir('regFinal', 'ajuste', 'Ajuste pedido.', true)}
             >
               Pedir ajuste
             </button>
           </div>
           <p className="ajuda">
-            {p.etapa === 'reg_prearte'
-              ? 'Aprovar segue para a criação; o ajuste volta para a pré-arte.'
-              : p.etapa === 'sauana'
-                ? 'Aprovar segue para o Regulatório; o ajuste volta para a criação.'
-                : 'Aprovar publica as peças como nova versão na galeria; o ajuste volta para a criação.'}
+            Aprovar publica as peças como nova versão na galeria; o ajuste volta para a criação.
           </p>
         </>
       )}
@@ -323,6 +291,12 @@ function AcoesEtapa({ p, ehDono }: { p: Pedido; ehDono: boolean }) {
       {p.etapa === 'criacao' && (
         <>
           <p className="ajuda">Anexe o arquivo final de cada peça em “Arquivos e versões”. As peças andam juntas.</p>
+          <div className="aviso" role="note">
+            <span className="texto">
+              <strong>Aprovação da Sauana:</strong> passe as peças pela aprovação da Sauana antes de enviar ao Regulatório. É um lembrete: o envio não é
+              bloqueado.
+            </span>
+          </div>
           <ul className="lista-simples">
             {p.pecas.map((x) => (
               <li key={x}>
@@ -334,9 +308,9 @@ function AcoesEtapa({ p, ehDono }: { p: Pedido; ehDono: boolean }) {
           <button
             className="btn btn-primario"
             disabled={ocupado}
-            onClick={() => rodar('enviarSauana', { id: p.id, obs: texto }, 'Enviado para a aprovação da Sauana. As comparações por IA rodaram.').then((r) => r && setTexto(''))}
+            onClick={() => rodar('enviarRegFinal', { id: p.id, obs: texto }, 'Enviado ao Regulatório. As comparações por IA rodaram.').then((r) => r && setTexto(''))}
           >
-            Enviar para a aprovação da Sauana
+            Enviar ao Regulatório (arte final)
           </button>
         </>
       )}
@@ -497,7 +471,7 @@ function ArquivosVersoes({ p, aoVer }: { p: Pedido; aoVer: (a: Arq) => void }) {
             {podeComparar && atual && (
               <div className="linha" style={{ marginTop: 6 }}>
                 <button className="btn btn-peq" disabled={ocupado} onClick={() => rodar('compararIA', { id: p.id, peca: x, tipo: 'prearte' }, 'Comparação feita.')}>
-                  Comparar com a pré-arte (IA)
+                  Conferir com a ficha técnica (IA)
                 </button>
                 <button className="btn btn-peq" disabled={ocupado} onClick={() => rodar('compararIA', { id: p.id, peca: x, tipo: 'versoes' }, 'Comparação feita.')}>
                   Comparar com a versão anterior (IA)
@@ -525,7 +499,7 @@ function ArquivosVersoes({ p, aoVer }: { p: Pedido; aoVer: (a: Arq) => void }) {
               <div style={{ marginTop: 8 }}>
                 {[...comps].reverse().map((c) => (
                   <div key={c.id} className="alerta alerta-info">
-                    <strong>{c.tipo === 'prearte' ? 'Conferência com a pré-arte e a ficha (IA)' : 'Comparativo de versões (IA)'}</strong>
+                    <strong>{c.tipo === 'prearte' ? 'Conferência com a ficha técnica (IA)' : 'Comparativo de versões (IA)'}</strong>
                     <div className="quando">
                       {c.de} → {c.para} · {fmtDataHora(c.em)} · {c.nome}
                       {c.modelo === 'simulado' ? ' · modo simulado' : ''}

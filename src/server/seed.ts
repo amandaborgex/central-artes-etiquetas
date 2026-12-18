@@ -1,6 +1,7 @@
 import type { Repo } from '@/lib/repo';
 import { PRODUTOS_PLANILHA } from '@/lib/produtos-planilha';
 import { chaveProduto, type Pessoa, type Produto } from '@/lib/tipos';
+import { migrarEtapasAntigas } from '@/lib/servico';
 
 /** Modo de teste: uma pessoa de cada setor, para simular o fluxo completo. E-mails fictícios. */
 export const PESSOAS_TESTE: Pessoa[] = [
@@ -39,6 +40,7 @@ export async function semearProdutos(repo: Repo) {
 
 export async function semear(repo: Repo) {
   await semearProdutos(repo);
+  await migrarEtapasAntigas(repo, Date.now());
   const existentes = await repo.list<Pessoa>('pessoa');
   if (existentes.length > 0) {
     // Base já semeada: só acrescenta pessoas de teste de setores novos (ex.: Comercial).

@@ -32,7 +32,7 @@ export function preArteInativa(pedidos: Pedido[], produtos: Produto[], arqId: st
     }),
   );
 }
-export const MSG_PREARTE_INATIVA = 'Pré-arte inativa para baixar: a arte já foi anexada.';
+export const MSG_PREARTE_INATIVA = 'Anexo de referência inativo para baixar: a arte já foi anexada.';
 
 export function documentosDoProduto(prod: Produto): Arq[] {
   return (prod.documentos ?? []).map((d) => d.arquivo);

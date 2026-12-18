@@ -41,10 +41,11 @@ export type EtapaId =
   | 'concluido';
 
 export const ETAPAS: Record<EtapaId, { nome: string; setor: Setor | null }> = {
-  prearte: { nome: 'Pré-arte', setor: 'marketing' },
-  reg_prearte: { nome: 'Reg. pré-arte', setor: 'regulatorio' },
+  // Fora do fluxo desde 2026-12-18 (decisão da PO): ficam só para ler o histórico antigo.
+  prearte: { nome: 'Pré-arte (antiga)', setor: 'marketing' },
+  reg_prearte: { nome: 'Reg. pré-arte (antiga)', setor: 'regulatorio' },
   criacao: { nome: 'Criação das peças', setor: 'marketing' },
-  sauana: { nome: 'Aprovação da Sauana', setor: 'marketing' },
+  sauana: { nome: 'Aprovação da Sauana (antiga)', setor: 'marketing' },
   reg_final: { nome: 'Reg. arte final', setor: 'regulatorio' },
   suprimentos: { nome: 'Suprimentos', setor: 'suprimentos' },
   laboratorio: { nome: 'Laboratório', setor: 'laboratorio' },
@@ -52,24 +53,20 @@ export const ETAPAS: Record<EtapaId, { nome: string; setor: Setor | null }> = {
 };
 /** Etapas com prazo (todas menos "concluído"), na ordem do fluxo. */
 export const ETAPAS_COM_PRAZO: Exclude<EtapaId, 'concluido'>[] = [
-  'prearte',
-  'reg_prearte',
   'criacao',
-  'sauana',
   'reg_final',
   'suprimentos',
   'laboratorio',
 ];
 
 /**
+ * Todo pedido começa na Criação das peças (decisão da PO, 2026-12-18): a pré-arte e o Reg. pré-arte
+ * saíram do fluxo, a ficha técnica chega preenchida de outro sistema e a aprovação da Sauana
+ * faz parte da Criação (é um aviso ao Marketing, sem travar o fluxo).
  * O Laboratório só entra quando o pedido tem etiqueta.
- * Alteração de arte existente começa direto na Criação das peças: a ficha técnica e a arte
- * do produto já existem, então pré-arte e Reg. pré-arte ficam fora (decisão da PO, 2026-12-10).
  */
-export function montarPlano(pecas: Peca[], alteracao = false): EtapaId[] {
-  const plano: EtapaId[] = alteracao
-    ? ['criacao', 'sauana', 'reg_final', 'suprimentos']
-    : ['prearte', 'reg_prearte', 'criacao', 'sauana', 'reg_final', 'suprimentos'];
+export function montarPlano(pecas: Peca[], _alteracao = false): EtapaId[] {
+  const plano: EtapaId[] = ['criacao', 'reg_final', 'suprimentos'];
   if (pecas.includes('etiqueta')) plano.push('laboratorio');
   plano.push('concluido');
   return plano;
@@ -104,6 +101,8 @@ export type FichaVersao = {
   campos: Campos;
   img: Arq | null;
   anexos: Arq[];
+  /** Sistema de onde a ficha veio preenchida (ex.: 'Sistema de fichas técnicas (simulado)'). Ausente = salva na Central. */
+  origem?: string | null;
 };
 
 export type RegEtapa = {

@@ -40,7 +40,7 @@ export async function GET(req: Request) {
               })),
         anexos: [
           // Pré-arte entra só enquanto a arte não chegou (depois fica inativa para baixar).
-          ...(ficha?.anexos ?? []).filter((a) => !preArteInativa(todosPedidos, produtos, a.id)).map((a) => ({ rotulo: 'Anexo da pré-arte', arq: a })),
+          ...(ficha?.anexos ?? []).filter((a) => !preArteInativa(todosPedidos, produtos, a.id)).map((a) => ({ rotulo: 'Anexo de referência', arq: a })),
           ...p.pecas.flatMap((x) => {
             const a = p.arquivos[x];
             return a ? [{ rotulo: PECAS[x], arq: a }] : [];

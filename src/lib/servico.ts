@@ -3,10 +3,10 @@
 import { limparCampos } from './ficha';
 import type { Correio, RegistroEmail, ResultadoEnvio } from './correio';
 import { idiomasDosPaises, idiomasIniciais, ordenar as ordenarIdiomas, paisesDisponiveis, podeEditarIdiomas, type CadastroIdiomas, type IdiomaPedido } from './idiomas';
-import { faltandoNaParte, limparParte, preArteEditavel, secaoDoSetor, SETORES_PREARTE, situacaoPreArte } from './prearte';
 import { AVISO_IA, type Comparador } from './ia';
 import { montarCatalogo, type ItemCatalogo } from './produtos';
 import { erpPadrao, type ConsultaErp, type Erp } from './erp';
+import { fonteFichaPadrao, type FonteFicha } from './fonte-ficha';
 import { encadear, prazoDaEtapa, previsaoPedido, prazosIniciais, prioridadePorData } from './prazos';
 import type { ArquivoMeta, Repo } from './repo';
 import { aplicarPrazo, dataCampoParaMs, diaDe, fmtData, fmtDataCampo, fimDoDiaCampo, type Prazo } from './tempo';
@@ -19,7 +19,6 @@ import {
   GRAVIDADES,
   montarPlano,
   nomeSetor,
-
   PECAS,
   PECAS_FORMULARIO,
   PECAS_LISTA,
@@ -69,6 +68,8 @@ export type Ctx = {
   novoId: () => string;
   /** ERP para os dados do produto. Sem ele, vale o simulado. */
   erp?: Erp;
+  /** Sistema de onde vem a ficha técnica preenchida. Sem ele, vale o simulado. */
+  fichas?: FonteFicha;
 };
 
 // ---------- utilitários ----------
@@ -240,6 +241,84 @@ const TODOS_OS_SETORES: Setor[] = ['marketing', 'regulatorio', 'suprimentos', 'l
 
 // ---------- comandos ----------
 
+/**
+ * A ficha técnica chega preenchida de outro sistema (decisão da PO, 2026-12-18). Sem ela no
+ * sistema, vale a última ficha do produto; produto sem ficha nenhuma fica para o Marketing preencher.
+ */
+async function trazerFicha(ctx: Ctx, p: Pedido, prod: Produto | null) {
+  const fonte = ctx.fichas ?? fonteFichaPadrao;
+  const ultima = prod?.fichas.at(-1) ?? null;
+  const externa = prod?.codigo ? await fonte.buscarPorCodigo(prod.codigo) : null;
+  if (!externa) {
+    const motivo = !prod ? 'produto novo, ainda sem ficha' : !prod.codigo ? 'produto sem código cadastrado' : `o código ${prod.codigo} não tem ficha`;
+    if (ultima) {
+      p.fichas.push({ ...ultima, v: 1 });
+      hist(p, ctx, 'Ficha técnica: vale a última ficha do produto', `${fonte.fonte}: ${motivo}.`);
+    } else hist(p, ctx, 'Ficha técnica não encontrada', `${fonte.fonte}: ${motivo}. O Marketing preenche a ficha.`);
+    return;
+  }
+  const campos = limparCampos({ ...(ultima?.campos ?? {}), ...externa });
+  const versao: FichaVersao = {
+    v: 1,
+    em: ctx.agora,
+    por: 'sistema',
+    nome: fonte.fonte,
+    etapa: p.etapa,
+    pedido: p.codigo,
+    pedidoId: p.id,
+    campos,
+    anexos: ultima?.anexos ?? [],
+    img: ultima?.img ?? null,
+    origem: fonte.fonte,
+  };
+  p.fichas.push(versao);
+  if (prod && JSON.stringify(ultima?.campos ?? null) !== JSON.stringify(campos)) {
+    prod.fichas.push({ ...versao, v: prod.fichas.length + 1 });
+    await ctx.repo.put('produto', prod.key, prod);
+  }
+  hist(p, ctx, `Ficha técnica preenchida pelo ${fonte.fonte}`, `Código ${prod!.codigo}.`);
+}
+
+/** A aprovação da Sauana faz parte da Criação das peças: lembrete ao Marketing, sem travar o fluxo (PO, 2026-12-18). */
+async function lembrarSauana(ctx: Ctx, p: Pedido) {
+  if (p.etapa !== 'criacao') return;
+  await novoAviso(ctx, {
+    titulo: `Aprovação da Sauana: ${p.produto}`,
+    texto: `Solicitação ${p.codigo} na Criação das peças. Passe as peças pela aprovação da Sauana antes de enviar ao Regulatório. O envio não é bloqueado.`,
+    pedidoId: p.id,
+    produto: null,
+    setores: ['marketing'],
+  });
+}
+
+/**
+ * Pedidos parados em etapas que saíram do fluxo (pré-arte, Reg. pré-arte, aprovação da Sauana)
+ * passam para a Criação das peças. Roda ao subir o sistema; não mexe no histórico antigo.
+ */
+export async function migrarEtapasAntigas(repo: Repo, agora: number): Promise<number> {
+  const antigas: EtapaId[] = ['prearte', 'reg_prearte', 'sauana'];
+  const ctx = { repo, agora, user: { email: 'sistema', nome: 'Central (ajuste do fluxo)', setor: null }, novoId: () => crypto.randomUUID() } as unknown as Ctx;
+  const cfg = await lerConfig(repo);
+  let n = 0;
+  for (const p of await repo.list<Pedido>('pedido')) {
+    const novoPlano = montarPlano(p.pecas, p.alteracao);
+    const planoVelho = p.plano.some((x) => antigas.includes(x));
+    if (!antigas.includes(p.etapa) && !(planoVelho && p.etapa !== 'concluido')) continue;
+    p.plano = novoPlano;
+    if (antigas.includes(p.etapa)) {
+      hist(p, ctx, `Fluxo novo: "${ETAPAS[p.etapa].nome}" saiu do fluxo e a solicitação foi para a Criação das peças`);
+      entrarEtapa(p, 'criacao', ctx, cfg);
+    }
+    await repo.put('pedido', p.id, p);
+    n++;
+  }
+  // Avisos da pré-arte não pedem mais nada a ninguém: deixam de aparecer (o registro fica).
+  for (const av of await repo.list<Aviso>('aviso')) {
+    if (av.setores.length && /^Pré-arte (para preencher|completa):/.test(av.titulo)) await repo.put('aviso', av.id, { ...av, setores: [] });
+  }
+  return n;
+}
+
 export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
   const produto = texto(e.produto, 120);
   exigir(produto, 'Informe o nome do produto.');
@@ -308,7 +387,7 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
     criadoPor: ctx.user.email,
     criadoPorNome: ctx.user.nome,
     plano,
-    etapa: 'prearte',
+    etapa: 'criacao',
     etapaDesde: ctx.agora,
     prazoAte: null,
     prazoU: null,
@@ -333,20 +412,14 @@ export async function criarPedido(ctx: Ctx, e: Record<string, unknown>) {
     previsaoFim: null,
     concluidoEm: null,
   };
-  entrarEtapa(p, 'prearte', ctx, cfg);
+  entrarEtapa(p, 'criacao', ctx, cfg);
   hist(p, ctx, 'Solicitação aberta', descricao || undefined);
   const doErp = await consultarErp(ctx, { produto: p.produto });
   if (doErp.encontrado && doErp.volumetria !== null && doErp.volumetria !== volumetria)
     hist(p, ctx, 'Volumetria diferente do ERP', `${doErp.fonte}: ${fmtNum(doErp.volumetria)} ${doErp.unidade}. Informada: ${fmtNum(volumetria)}.`);
   await registrarIdiomas(ctx, p);
-  // Cada setor da pré-arte é avisado para preencher a sua parte.
-  await novoAviso(ctx, {
-    titulo: `Pré-arte para preencher: ${p.produto}`,
-    texto: `Solicitação ${p.codigo}. Preencha a parte do seu setor na pré-arte para a arte não precisar de ajustes.`,
-    pedidoId: p.id,
-    produto: null,
-    setores: SETORES_PREARTE,
-  });
+  await trazerFicha(ctx, p, existente);
+  await lembrarSauana(ctx, p);
   hist(
     p,
     ctx,
@@ -388,6 +461,7 @@ export async function voltar(ctx: Ctx, e: Record<string, unknown>) {
   p.devolucoes.push({ em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, de: p.etapa, para, justificativa });
   hist(p, ctx, `Voltou de "${ETAPAS[p.etapa].nome}" para "${ETAPAS[para].nome}"`, justificativa);
   entrarEtapa(p, para, ctx, cfg);
+  await lembrarSauana(ctx, p);
   await salvarPedido(ctx, p);
 }
 
@@ -431,54 +505,6 @@ async function gravarFicha(ctx: Ctx, p: Pedido, f: Pick<FichaVersao, 'campos' | 
   return versao;
 }
 
-export async function enviarRegulatorio(ctx: Ctx, e: Record<string, unknown>) {
-  const p = await carregarPedido(ctx, e.id);
-  exigirSetorDaEtapa(p, ctx, ['prearte']);
-  const preArte = (await resolverArquivos(ctx, e.preArte)).map(arq);
-  if (preArte.length) {
-    const atual = fichaAtual(p);
-    const base = atual ?? { campos: p.fichaBase ?? {}, anexos: [], img: null };
-    await gravarFicha(ctx, p, { campos: base.campos, anexos: [...base.anexos, ...preArte], img: base.img });
-    hist(p, ctx, `Pré-arte anexada na ficha (versão ${p.fichas.length})`, preArte.map((a) => a.nome).join(', '));
-  }
-  exigir(p.fichas.length > 0, 'Salve a ficha técnica antes de enviar ao Regulatório.');
-  const incompletas = situacaoPreArte(p).filter((s) => !s.completa);
-  exigir(incompletas.length === 0, `Falta a pré-arte de: ${incompletas.map((s) => s.secao.titulo).join(', ')}.`);
-  const cfg = await lerConfig(ctx.repo);
-  hist(p, ctx, 'Pré-arte enviada ao Regulatório', texto(e.obs, 2000) || undefined);
-  entrarEtapa(p, 'reg_prearte', ctx, cfg);
-  await salvarPedido(ctx, p);
-}
-
-/** Cada setor salva a sua parte da pré-arte (nova versão), antes de a arte chegar. */
-export async function salvarPreArte(ctx: Ctx, e: Record<string, unknown>) {
-  const p = await carregarPedido(ctx, e.id);
-  const secao = secaoDoSetor(ctx.user.setor);
-  exigir(secao, 'Só Comercial, Marketing, Laboratório, Regulatório e Suprimentos preenchem a pré-arte.');
-  exigir(preArteEditavel(p), 'A pré-arte só pode ser preenchida nas etapas de pré-arte, antes de a arte chegar.');
-  const campos = limparParte(secao, e.campos);
-  exigir(Object.keys(campos).length > 0, 'Preencha pelo menos um campo.');
-  const pa = (p.preArte ??= {});
-  const versoes = (pa[secao.setor] ??= []);
-  const v = versoes.length + 1;
-  versoes.push({ v, em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, campos });
-  const faltam = faltandoNaParte(secao, campos);
-  hist(p, ctx, `Pré-arte: parte do ${secao.titulo} salva (versão ${v})`, faltam.length ? `Ainda falta: ${faltam.join(', ')}.` : undefined);
-  const situacao = situacaoPreArte(p);
-  if (!faltam.length && situacao.every((s) => s.completa)) {
-    hist(p, ctx, 'Pré-arte completa: todos os setores preencheram a sua parte');
-    await novoAviso(ctx, {
-      titulo: `Pré-arte completa: ${p.produto}`,
-      texto: `Solicitação ${p.codigo}. Todos os setores preencheram a pré-arte. O Marketing já pode enviar ao Regulatório.`,
-      pedidoId: p.id,
-      produto: null,
-      setores: ['marketing'],
-    });
-  }
-  await salvarPedido(ctx, p);
-  return { v, faltam };
-}
-
 function decisao(e: Record<string, unknown>, opcoes: string[]): string {
   exigir(typeof e.decisao === 'string' && opcoes.includes(e.decisao), 'Decisão inválida.');
   return e.decisao;
@@ -492,21 +518,6 @@ function pedirAjuste(p: Pedido, ctx: Ctx, e: Record<string, unknown>, etapaNome:
   return descricao;
 }
 
-export async function regPreArte(ctx: Ctx, e: Record<string, unknown>) {
-  const p = await carregarPedido(ctx, e.id);
-  exigirSetorDaEtapa(p, ctx, ['reg_prearte']);
-  const d = decisao(e, ['aprovar', 'ajuste']);
-  const cfg = await lerConfig(ctx.repo);
-  if (d === 'aprovar') {
-    hist(p, ctx, 'Regulatório aprovou a pré-arte', texto(e.descricao, 2000) || undefined);
-    entrarEtapa(p, 'criacao', ctx, cfg);
-  } else {
-    pedirAjuste(p, ctx, e, 'Reg. pré-arte');
-    entrarEtapa(p, 'prearte', ctx, cfg);
-  }
-  await salvarPedido(ctx, p);
-}
-
 export async function anexarPeca(ctx: Ctx, e: Record<string, unknown>) {
   const p = await carregarPedido(ctx, e.id);
   exigirSetorDaEtapa(p, ctx, ['criacao']);
@@ -515,7 +526,7 @@ export async function anexarPeca(ctx: Ctx, e: Record<string, unknown>) {
   const m = await resolverArquivo(ctx, e.arquivo);
   const v = p.arqHist.filter((h) => h.peca === peca).length + 1;
   if (p.arqHist.length === 0 && (p.preArte || p.fichas.some((f) => f.anexos.length))) {
-    hist(p, ctx, 'Pré-arte inativa para baixar: a arte chegou', 'A pré-arte fica travada e só para consulta.');
+    hist(p, ctx, 'Anexos de referência inativos para baixar: a arte chegou', 'Os anexos da ficha ficam só para consulta.');
   }
   p.arquivos[peca] = arq(m);
   p.arqHist.push({ peca, v, arquivo: arq(m), em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome });
@@ -523,7 +534,11 @@ export async function anexarPeca(ctx: Ctx, e: Record<string, unknown>) {
   await salvarPedido(ctx, p);
 }
 
-export async function enviarSauana(ctx: Ctx, e: Record<string, unknown>) {
+/**
+ * Fim da Criação das peças: as peças vão ao Regulatório (arte final). A aprovação da Sauana faz
+ * parte da Criação e não trava o envio (decisão da PO, 2026-12-18).
+ */
+export async function enviarRegFinal(ctx: Ctx, e: Record<string, unknown>) {
   const p = await carregarPedido(ctx, e.id);
   exigirSetorDaEtapa(p, ctx, ['criacao']);
   const faltam = p.pecas.filter((x) => !p.arquivos[x]);
@@ -532,8 +547,8 @@ export async function enviarSauana(ctx: Ctx, e: Record<string, unknown>) {
     await rodarComparacoes(ctx, p, peca, true);
   }
   const cfg = await lerConfig(ctx.repo);
-  hist(p, ctx, 'Peças enviadas para a aprovação da Sauana', texto(e.obs, 2000) || undefined);
-  entrarEtapa(p, 'sauana', ctx, cfg);
+  hist(p, ctx, 'Peças enviadas ao Regulatório (arte final)', texto(e.obs, 2000) || undefined);
+  entrarEtapa(p, 'reg_final', ctx, cfg);
   await salvarPedido(ctx, p);
 }
 
@@ -581,7 +596,7 @@ async function rodarComparacoes(ctx: Ctx, p: Pedido, peca: Peca, automatico: boo
         id: ctx.novoId(),
         tipo: 'prearte',
         peca,
-        de: `Ficha técnica v${ficha.v}${preArtes.length ? ' e pré-arte' : ''}`,
+        de: `Ficha técnica v${ficha.v}${preArtes.length ? ' e anexos de referência' : ''}`,
         para,
         em: ctx.agora,
         por: ctx.user.email,
@@ -620,24 +635,9 @@ export async function compararIA(ctx: Ctx, e: Record<string, unknown>) {
   const peca = e.peca as Peca;
   exigir(p.pecas.includes(peca) && p.arquivos[peca], 'Anexe o arquivo da peça antes de comparar.');
   const tipo = e.tipo === 'versoes' ? 'versoes' : 'prearte';
-  if (tipo === 'prearte') exigir(fichaAtual(p), 'Salve a ficha técnica antes de comparar com a pré-arte.');
+  if (tipo === 'prearte') exigir(fichaAtual(p), 'O pedido ainda não tem ficha técnica para comparar.');
   await rodarComparacoes(ctx, p, peca, false, tipo);
-  hist(p, ctx, tipo === 'prearte' ? `Comparação com a pré-arte (IA): ${PECAS[peca]}` : `Comparação com a versão anterior (IA): ${PECAS[peca]}`);
-  await salvarPedido(ctx, p);
-}
-
-export async function sauana(ctx: Ctx, e: Record<string, unknown>) {
-  const p = await carregarPedido(ctx, e.id);
-  exigirSetorDaEtapa(p, ctx, ['sauana']);
-  const d = decisao(e, ['aprovar', 'ajuste']);
-  const cfg = await lerConfig(ctx.repo);
-  if (d === 'aprovar') {
-    hist(p, ctx, 'Sauana aprovou as peças', texto(e.descricao, 2000) || undefined);
-    entrarEtapa(p, 'reg_final', ctx, cfg);
-  } else {
-    pedirAjuste(p, ctx, e, 'Aprovação da Sauana');
-    entrarEtapa(p, 'criacao', ctx, cfg);
-  }
+  hist(p, ctx, tipo === 'prearte' ? `Conferência com a ficha técnica (IA): ${PECAS[peca]}` : `Comparação com a versão anterior (IA): ${PECAS[peca]}`);
   await salvarPedido(ctx, p);
 }
 
@@ -653,6 +653,7 @@ export async function regFinal(ctx: Ctx, e: Record<string, unknown>) {
   } else {
     pedirAjuste(p, ctx, e, 'Reg. arte final');
     entrarEtapa(p, 'criacao', ctx, cfg);
+    await lembrarSauana(ctx, p);
   }
   await salvarPedido(ctx, p);
 }
@@ -733,6 +734,7 @@ export async function laboratorio(ctx: Ctx, e: Record<string, unknown>) {
     p.ncs.push({ id: ctx.novoId(), em: ctx.agora, por: ctx.user.email, nome: ctx.user.nome, setor, gravidade, descricao });
     hist(p, ctx, `Laboratório reprovou: NC ${GRAVIDADES[gravidade].toLowerCase()} para ${SETORES[setor]}`, descricao);
     entrarEtapa(p, ETAPA_DA_NC[setor], ctx, cfg);
+    await lembrarSauana(ctx, p);
   }
   await salvarPedido(ctx, p);
 }
@@ -926,7 +928,7 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
   const volumetria = anteriores[0]?.volumetria ?? (Number.isFinite(volFicha) ? volFicha : 0);
 
   const cfg = await lerConfig(ctx.repo);
-  // Alteração começa direto na Criação das peças (sem pré-arte nem Reg. pré-arte).
+  // Alteração começa na Criação das peças, como todo pedido.
   const plano = montarPlano(pecas, true);
   // Como na nova solicitação, a prioridade sai da data desejada, nunca da escolha.
   const calc = prioridadePorData(cfg, plano, ctx.agora, alvoDesejado);
@@ -969,9 +971,8 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
     ncs: [],
     ajustes: 0,
     fichaBase: fichaProd ? { ...fichaProd.campos } : { nome: prod.nome },
-    // A ficha atual do produto já vale para a alteração (e serve à conferência por IA).
-    // O Marketing pode salvar uma versão nova se a alteração mudar a ficha.
-    fichas: fichaProd ? [{ ...fichaProd, v: 1 }] : [],
+    // A ficha vem preenchida do sistema de fichas (ou é a atual do produto); o Marketing pode salvar outra versão.
+    fichas: [],
     arquivos: {},
     arqHist: [],
     comparativos: [],
@@ -984,6 +985,8 @@ export async function alteracaoArte(ctx: Ctx, e: Record<string, unknown>): Promi
   entrarEtapa(p, 'criacao', ctx, cfg);
   hist(p, ctx, 'Alteração da arte pedida: começa na Criação das peças', motivo);
   await registrarIdiomas(ctx, p);
+  await trazerFicha(ctx, p, prod);
+  await lembrarSauana(ctx, p);
   hist(
     p,
     ctx,
@@ -1157,13 +1160,9 @@ export const COMANDOS = {
   assumir,
   voltar,
   salvarFicha,
-  salvarPreArte,
-  enviarRegulatorio,
-  regPreArte,
   anexarPeca,
-  enviarSauana,
+  enviarRegFinal,
   compararIA,
-  sauana,
   regFinal,
   suprimentos,
   laboratorio,

@@ -1,6 +1,6 @@
 # Status: Central de artes e etiquetas
 
-**Última atualização:** 2026-12-08 · protótipo funcional pronto, aguarda avaliação da PO.
+**Última atualização:** 2026-12-18 · fluxo sem pré-arte, ficha técnica vinda de outro sistema (simulado) e aprovação da Sauana como aviso.
 
 ## Origem e decisões da PO (2026-12-08)
 - Especificação: `PROMPT.md` (Downloads da PO), seções 1 a 15.
@@ -148,6 +148,14 @@ Na aba Indicadores, acima das tabelas que já existiam:
 ## Nome do setor (pedido da PO, 2026-12-15)
 - O setor "Laboratório de CQ" passou a se chamar **"Laboratório"** em todo o app (setor, etapa, pré-arte e histórico). Os registros já gravados no histórico de pedidos antigos mantêm o texto da época.
 
+## Fluxo sem pré-arte; ficha de outro sistema; Sauana como aviso (decisões da PO, 2026-12-18)
+- **Pré-arte e Reg. pré-arte saíram do fluxo.** Todo pedido (novo ou alteração) começa na **Criação das peças**: Criação → Reg. arte final → Suprimentos → (Laboratório, se tiver etiqueta) → Concluído. As seções "Pré-arte como formulário" e "Pré-arte e foto da galeria" acima valem só como histórico.
+- **Aprovação da Sauana faz parte da Criação das peças.** Deixou de ser etapa: ao entrar na Criação (abertura, alteração, ajuste do Regulatório, NC ou volta), o Marketing recebe o aviso "Aprovação da Sauana". O envio ao Regulatório (botão "Enviar ao Regulatório (arte final)", comando `enviarRegFinal`) não é bloqueado.
+- **Ficha técnica preenchida por outro sistema** (`src/lib/fonte-ficha.ts`, interface `FonteFicha`). Por enquanto **simulada** a partir da planilha de portfólio, pelo código do produto: nome, linha e volume. A ficha entra como versão 1 do pedido, com "Preenchida pelo Sistema de fichas técnicas (simulado)", e o Marketing ainda pode editar. Sem código ou produto novo: vale a última ficha do produto ou o Marketing preenche.
+- **Migração ao subir o sistema** (`migrarEtapasAntigas`): pedidos parados em Pré-arte, Reg. pré-arte ou Aprovação da Sauana vão para a Criação das peças com registro no histórico; o plano dos pedidos em andamento é refeito; os avisos "Pré-arte para preencher/completa" deixam de aparecer. O histórico antigo fica como estava (as etapas antigas aparecem com "(antiga)").
+- Os anexos da ficha passaram a se chamar "anexos de referência"; a conferência por IA virou "Conferência com a ficha técnica (IA)".
+- O fluxo TO BE desenhado (SVG) e o documento do fluxo ainda mostram a pré-arte e a etapa da Sauana: **precisam ser refeitos**.
+
 ## Decisões técnicas (registrar em ADR se o projeto seguir)
 - Documentos JSON por coleção no PGlite (`docs(col,id,data)`), escrita em fila única. Arquivos no disco (`data/arquivos`).
 - Fuso fixo UTC-3 (Brasil sem horário de verão). "N dias corridos" vence às 17h do N-ésimo dia.
@@ -158,7 +166,7 @@ Na aba Indicadores, acima das tabelas que já existiam:
 
 ## A confirmar com a PO
 - ERP: qual sistema, forma de acesso e quem libera, para trocar o ERP simulado pelo real.
-- Pré-arte: planilha Excel usada hoje, para ajustar as partes de cada setor (campos atuais são provisórios).
+- Ficha técnica: qual sistema fornece a ficha, forma de acesso e quais campos vêm dele `[a confirmar: qual sistema]`.
 - Data de corte do prazo em dias corridos (17h, como nos dias úteis?).
 - Se solicitantes podem pedir "Alteração da arte" (hoje: qualquer pessoa; só Regulatório/PMO inativam).
 - Login corporativo, banco definitivo, conta de e-mail que envia (SMTP do Outlook/Office 365 da Ybera, a pedir à TI) e chave do modelo de IA.

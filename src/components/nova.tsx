@@ -212,7 +212,7 @@ export function NovaSolicitacao({ aoCriar }: { aoCriar: (id: string) => void }) 
 
       <div className="campo" style={{ maxWidth: 360 }}>
         <label htmlFor="n-desejada">Data limite para todo o processo (obrigatória)</label>
-        <small id="n-desejada-ajuda">Até quando tudo precisa estar pronto, da pré-arte à liberação final. A prioridade é calculada a partir desta data.</small>
+        <small id="n-desejada-ajuda">Até quando tudo precisa estar pronto, da criação das peças à liberação final. A prioridade é calculada a partir desta data.</small>
         <input id="n-desejada" type="date" value={dataDesejada} onChange={(e) => setDataDesejada(e.target.value)} aria-describedby="n-desejada-ajuda" />
         {desejadaNoPassado && <div className="erro-campo">A data não pode estar no passado.</div>}
       </div>

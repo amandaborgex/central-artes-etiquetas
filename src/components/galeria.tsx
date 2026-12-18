@@ -293,7 +293,7 @@ export function TelaProduto({ chave, aoFechar }: { chave: string; aoFechar: () =
   const pedidos = estado.pedidos.filter((p) => p.produtoKey === prod.key);
   const ficha = prod.fichas.at(-1);
 
-  const preArtes = prod.fichas.flatMap((f) => f.anexos.map((a) => ({ a, origem: `Pré-arte · ficha v${f.v}${f.pedido ? ` · ${f.pedido}` : ''}` })));
+  const preArtes = prod.fichas.flatMap((f) => f.anexos.map((a) => ({ a, origem: `Referência · ficha v${f.v}${f.pedido ? ` · ${f.pedido}` : ''}` })));
   const emAprovacao = pedidos
     .filter((p) => p.etapa !== 'concluido')
     .flatMap((p) => p.pecas.flatMap((x) => (p.arquivos[x] ? [{ a: p.arquivos[x]!, origem: `${PECAS[x]} em aprovação · ${p.codigo}` }] : [])));
@@ -563,7 +563,7 @@ function AlteracaoArte({ prod, aoFechar, aoCriar }: { prod: Produto; aoFechar: (
   }
   return (
     <Modal titulo={`Alteração da arte: ${prod.nome}`} aoFechar={aoFechar} estreito>
-      <p className="ajuda">Cria uma solicitação que começa direto na Criação das peças (Marketing), com a ficha técnica atual do produto e os países das versões alteradas. Não passa pela pré-arte nem pelo Reg. pré-arte.</p>
+      <p className="ajuda">Cria uma solicitação que começa direto na Criação das peças (Marketing), com a ficha técnica do sistema de fichas (ou a atual do produto) e os países das versões alteradas.</p>
       {peloReg && (
         <div className="alerta alerta-aviso">
           Pedida pelo {estado.user.setor === 'pmo' ? 'PMO' : 'Regulatório'}: as versões ativas das peças marcadas ficam inativas para baixar, e os setores e o PCP recebem
